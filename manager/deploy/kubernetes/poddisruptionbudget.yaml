@@ -1,0 +1,12 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mboxmgr-worker
+  labels:
+    app.kubernetes.io/name: mboxmgr-worker
+    app.kubernetes.io/part-of: mbox
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mboxmgr-worker

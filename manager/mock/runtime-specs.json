@@ -1,0 +1,12 @@
+{
+  "specs": {
+    "agent-mock-v1": {
+      "command": ["{python_executable}", "-m", "mock.server.agent_process"],
+      "arguments": [],
+      "environment": {},
+      "restart_policy": "OnFailure",
+      "max_restarts": 3,
+      "restart_backoff_seconds": 2
+    }
+  }
+}

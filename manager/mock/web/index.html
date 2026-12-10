@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MagicBox Agent UI</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif }
+    * { box-sizing: border-box }
+    body { margin: 0; min-height: 100vh; background: #090d18; color: #e8ecf8 }
+    body:before { content: ""; position: fixed; inset: 0; pointer-events: none;
+      background: radial-gradient(circle at 12% 10%, #17427b66, transparent 36%),
+                  radial-gradient(circle at 88% 85%, #245d4244, transparent 30%) }
+    main { position: relative; width: min(820px, calc(100% - 32px)); margin: 48px auto }
+    header { display: flex; justify-content: space-between; align-items: end; margin-bottom: 20px }
+    h1 { margin: 0; font-size: 28px } .sub, .hint { color: #8290aa }
+    .status { color: #ffd479; font-size: 13px } .status.online { color: #72e5a6 }
+    .card { background: #111827e8; border: 1px solid #24314a; border-radius: 16px;
+      box-shadow: 0 18px 50px #0005; overflow: hidden }
+    .toolbar { padding: 16px; display: flex; gap: 10px; border-bottom: 1px solid #24314a }
+    textarea, button { font: inherit; color: inherit; border: 1px solid #31415e;
+      border-radius: 9px; background: #0d1524 }
+    .agent { flex: 1; padding: 10px 12px; color: #8290aa }
+    .agent strong { color: #74afff }
+    button { padding: 10px 16px; cursor: pointer; background: #245da8; border-color: #3476cd }
+    button.secondary { background: #182235; border-color: #31415e }
+    button:disabled { opacity: .55; cursor: wait }
+    #chat { min-height: 330px; max-height: 55vh; overflow-y: auto; padding: 20px;
+      display: flex; flex-direction: column; gap: 14px }
+    .message { max-width: 85%; padding: 12px 14px; border-radius: 12px; white-space: pre-wrap;
+      line-height: 1.55; background: #172238; align-self: flex-start }
+    .message.user { align-self: flex-end; background: #205a96 }
+    .composer { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 16px;
+      border-top: 1px solid #24314a }
+    textarea { resize: vertical; min-height: 48px; max-height: 160px; padding: 12px }
+    .hint { padding: 0 16px 16px; font-size: 12px }
+    @media(max-width: 600px) { .toolbar { flex-wrap: wrap }
+      .message { max-width: 95% } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>MagicBox Agent UI</h1><div class="sub">通过 Worker Nginx 直连 Agent Runtime 数据面</div></div>
+    <div id="status" class="status">● 尚未连接</div>
+  </header>
+  <section class="card">
+    <div class="toolbar">
+      <div class="agent">Agent ID：<strong id="agentId">解析中…</strong></div>
+    </div>
+    <div id="chat"><div class="message">正在根据 URL 连接 Agent…</div></div>
+    <form id="composer" class="composer">
+      <textarea id="message" maxlength="4000" placeholder="给 Agent 发消息…" disabled></textarea>
+      <button id="send" type="submit" disabled>发送</button>
+    </form>
+    <div class="hint">Enter 发送，Shift + Enter 换行 · 生命周期控制请使用 8080 管理面</div>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const match = window.location.pathname.match(
+    /^\/agents\/([^/]+)\/runtimes\/([^/]+)\/?$/
+  );
+  let agentId = "";
+  let runtimeId = "";
+  try {
+    agentId = match ? decodeURIComponent(match[1]) : "";
+    runtimeId = match ? decodeURIComponent(match[2]) : "";
+  } catch (_) {}
+  const businessPath = action =>
+    `/agents/${encodeURIComponent(agentId)}/runtimes/${encodeURIComponent(runtimeId)}/api/${action}`;
+  $("agentId").textContent = agentId || "未提供";
+
+  function setStatus(online, text) {
+    $("status").textContent = `● ${text}`;
+    $("status").classList.toggle("online", online);
+  }
+
+  function setInteractive(enabled) {
+    $("message").disabled = !enabled;
+    $("send").disabled = !enabled;
+  }
+
+  async function request(options = {}) {
+    const response = await fetch(businessPath("stream"), options);
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try { detail = (await response.json()).detail || detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    return response;
+  }
+
+  function connect() {
+    if (!agentId || !runtimeId) {
+      setStatus(false, "URL 缺少 Agent ID 或 Runtime ID");
+      $("chat").firstElementChild.textContent =
+        "请使用 /agents/{agent_id}/runtimes/{runtime_id}/ 访问此页面。";
+      setInteractive(false);
+      return;
+    }
+    setStatus(false, `${agentId} · 等待业务请求`);
+    setInteractive(true);
+    $("chat").firstElementChild.textContent =
+      "数据面已准备；发送消息时由 Nginx 校验并连接目标 Runtime。";
+  }
+
+  $("composer").addEventListener("submit", async event => {
+    event.preventDefault();
+    const message = $("message").value.trim();
+    if (!message) return;
+    const user = document.createElement("div");
+    user.className = "message user"; user.textContent = message; $("chat").append(user);
+    const agent = document.createElement("div");
+    agent.className = "message"; agent.textContent = ""; $("chat").append(agent);
+    $("message").value = ""; $("send").disabled = true;
+    try {
+      const response = await request({ method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
+      setStatus(true, `${agentId} · 已连接`);
+      const reader = response.body.getReader(); const decoder = new TextDecoder();
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        agent.textContent += decoder.decode(value, { stream: true });
+        $("chat").scrollTop = $("chat").scrollHeight;
+      }
+    } catch (error) {
+      setStatus(false, `请求失败 · ${error.message}`);
+      agent.textContent = `请求失败：${error.message}`;
+    } finally { $("send").disabled = false; $("message").focus(); }
+  });
+  $("message").addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("composer").requestSubmit(); }
+  });
+  connect();
+</script>
+</body>
+</html>

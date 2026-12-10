@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mboxmgr-worker
+  labels:
+    app.kubernetes.io/name: mboxmgr-worker
+    app.kubernetes.io/part-of: mbox
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mboxmgr-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mboxmgr-worker
+        app.kubernetes.io/part-of: mbox
+        app.kubernetes.io/component: runtime
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: manager-runtime
+          image: mboxmgr:acceptance
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MBOX_MANAGER_HOST
+              value: 0.0.0.0
+            - name: MBOX_MANAGER_PORT
+              value: '8080'
+            - name: MBOX_MANAGER_WORKSPACE
+              value: /var/lib/mboxmgr
+            - name: MBOX_MANAGER_RUNTIME_SPECS
+              value: /app/mock/runtime-specs.json
+            - name: MBOX_MANAGER_MAX_ACTIVE_RUNTIMES
+              value: '5'
+            - name: MBOX_MANAGER_MAX_ACTIVE_RUNTIMES_PER_AGENT
+              value: '5'
+            - name: MBOX_MANAGER_AGENT_MOCK_ENABLED
+              value: 'true'
+            - name: MBOX_MANAGER_ADMIN_UI_ENABLED
+              value: 'true'
+          ports:
+            - name: manager
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /internal/readyz
+              port: manager
+          livenessProbe:
+            httpGet:
+              path: /internal/healthz
+              port: manager
+          volumeMounts:
+            - name: workspace
+              mountPath: /var/lib/mboxmgr
+        - name: agent-ui-nginx
+          image: mboxmgr-nginx:acceptance
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MBOX_MANAGER_NGINX_PORT
+              value: '8090'
+            - name: MBOX_MANAGER_UPSTREAM
+              value: http://127.0.0.1:8080
+            - name: MBOX_MANAGER_IDAM_UPSTREAM
+              value: http://127.0.0.1:32101
+            - name: MBOX_MANAGER_WORKSPACE
+              value: /var/lib/mboxmgr
+          ports:
+            - name: agent-ui
+              containerPort: 8090
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: agent-ui
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: agent-ui
+          volumeMounts:
+            - name: workspace
+              mountPath: /var/lib/mboxmgr
+      volumes:
+        - name: workspace
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mboxmgr
+spec:
+  selector:
+    app.kubernetes.io/name: mboxmgr-worker
+  ports:
+    - name: manager
+      port: 8080
+      targetPort: manager
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mboxmgr-agent-ui
+spec:
+  selector:
+    app.kubernetes.io/name: mboxmgr-worker
+  ports:
+    - name: http
+      port: 8090
+      targetPort: agent-ui

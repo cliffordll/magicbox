@@ -1,0 +1,195 @@
+user root;
+worker_processes 1;
+pid "${MBOX_MANAGER_WORKSPACE}/nginx/nginx.pid";
+error_log "${MBOX_MANAGER_WORKSPACE}/nginx/logs/error.log";
+
+events {
+    worker_connections 128;
+}
+
+http {
+    client_max_body_size ${MBOX_MANAGER_CLIENT_MAX_BODY_SIZE};
+
+    # Service ClusterIP may change when IDAM is recreated. Resolve its DNS name
+    # at request time instead of retaining the address resolved at Nginx start.
+    resolver ${MBOX_MANAGER_DNS_RESOLVER} valid=10s ipv6=off;
+
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        '' close;
+    }
+    access_log "${MBOX_MANAGER_WORKSPACE}/nginx/logs/access.log";
+    client_body_temp_path "${MBOX_MANAGER_WORKSPACE}/nginx/temp/client_body_temp";
+    proxy_temp_path "${MBOX_MANAGER_WORKSPACE}/nginx/temp/proxy_temp";
+    fastcgi_temp_path "${MBOX_MANAGER_WORKSPACE}/nginx/temp/fastcgi_temp";
+    scgi_temp_path "${MBOX_MANAGER_WORKSPACE}/nginx/temp/scgi_temp";
+    uwsgi_temp_path "${MBOX_MANAGER_WORKSPACE}/nginx/temp/uwsgi_temp";
+
+    types {
+        text/html html;
+        text/css css;
+        application/javascript js mjs;
+        application/json json;
+        application/wasm wasm;
+        image/svg+xml svg;
+    }
+
+    server {
+        listen ${MBOX_MANAGER_NGINX_LISTEN};
+        server_name _;
+        set $idam_upstream ${MBOX_MANAGER_IDAM_UPSTREAM};
+
+        # 仅用于本地开发和测试：从项目 mock/web 读取共享 Mock Agent UI。
+        # 真实环境必须替换为真实 Agent UI 的静态文件目录，
+        # 例如 Windows 使用 C:/mbox/agent-ui，Linux 使用 /opt/mbox/agent-ui。
+        root "${MBOX_MANAGER_UI_ROOT}";
+        index index.html;
+
+        # agent-ui 构建产物使用根路径 /assets/**。
+        location ^~ /assets/ {
+            access_log off;
+            try_files $uri =404;
+        }
+
+        location ~ ^/agents/(?<ui_agent_id>[^/]+)/runtimes/(?<ui_runtime_id>[^/]+)/?$ {
+            try_files $uri /index.html;
+        }
+
+        # UI 构建产物使用相对路径 ./assets/**。通过 Runtime 前缀访问时，
+        # 将资源仍从本容器静态目录读取，不能错误转发给 Agent Process。
+        location ~ ^/agents/(?<asset_agent_id>[^/]+)/runtimes/(?<asset_runtime_id>[^/]+)/assets/(?<runtime_asset>.*)$ {
+            alias "${MBOX_MANAGER_UI_ROOT}/assets/$runtime_asset";
+        }
+
+        # PDF.js 预览页及其依赖由 Worker 提供，避免落入 Runtime 代理。
+        location ~ ^/agents/[^/]+/runtimes/[^/]+/pdfjs/(?<pdfjs_file>.+)$ {
+            alias "${MBOX_MANAGER_UI_ROOT}/pdfjs/$pdfjs_file";
+        }
+
+        location = /index.html {
+            internal;
+        }
+
+        # Runtime /internal/** 永远属于内部控制面，不能通过 8090 数据面访问。
+        location ~ ^/agents/[^/]+/runtimes/[^/]+/internal(?:/.*)?$ {
+            return 404;
+        }
+
+        # 小雨登录接口：Manager校验可信公网上下文并写入Agent级Cookie。
+        location ~ ^/agents/(?<session_agent_id>[^/]+)/runtimes/(?<session_runtime_id>[^/]+)/basal/session$ {
+            limit_except POST DELETE { deny all; }
+            rewrite ^ /internal/agent-ui/session break;
+            proxy_pass ${MBOX_MANAGER_UPSTREAM};
+            proxy_pass_request_body off;
+            proxy_set_header Content-Length "";
+            proxy_set_header X-Mbox-Agent-ID $session_agent_id;
+            proxy_set_header X-Mbox-Runtime-ID $session_runtime_id;
+            proxy_set_header X-Agent-Slug $http_x_agent_slug;
+            proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+            proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Port $http_x_forwarded_port;
+            proxy_set_header X-Auth-Token $http_x_auth_token;
+            proxy_set_header X-Agent-Auth-Method $http_x_agent_auth_method;
+        }
+
+        # 需要当前平台用户Token的IDAM接口。
+        location ~ ^/agents/(?<idam_auth_agent_id>[^/]+)/runtimes/(?<idam_auth_runtime_id>[^/]+)/api/idam/v1/(?:token|logout)$ {
+            set $request_agent_id $idam_auth_agent_id;
+            set $request_runtime_id $idam_auth_runtime_id;
+            auth_request /_mboxmgr_request_context;
+            auth_request_set $session_token $upstream_http_x_mbox_session_token;
+            rewrite ^/agents/[^/]+/runtimes/[^/]+/api/idam(?:/(.*))?$ /$1 break;
+            proxy_pass $idam_upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Authorization "";
+            proxy_set_header Cookie "";
+            proxy_set_header X-Auth-Token $session_token;
+            proxy_set_header X-Agent-Slug "";
+            proxy_set_header X-Mbox-Agent-ID "";
+            proxy_set_header X-Mbox-Runtime-ID "";
+            proxy_set_header X-Mbox-Internal-Identity "";
+            proxy_set_header X-Mbox-Tenant-ID "";
+            proxy_set_header X-Mbox-User-ID "";
+        }
+
+        # captcha、公钥、登录以及其余IDAM接口不接收浏览器伪造身份。
+        location ~ ^/agents/[^/]+/runtimes/[^/]+/api/idam(?:/.*)?$ {
+            rewrite ^/agents/[^/]+/runtimes/[^/]+/api/idam(?:/(.*))?$ /$1 break;
+            proxy_pass $idam_upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Authorization "";
+            proxy_set_header Cookie "";
+            proxy_set_header X-Auth-Token "";
+            proxy_set_header X-Agent-Auth-Method "";
+            proxy_set_header X-Agent-Slug "";
+            proxy_set_header X-Mbox-Agent-ID "";
+            proxy_set_header X-Mbox-Runtime-ID "";
+            proxy_set_header X-Mbox-Internal-Identity "";
+            proxy_set_header X-Mbox-Tenant-ID "";
+            proxy_set_header X-Mbox-User-ID "";
+        }
+
+        # Runtime 业务 API。透明转发除 /internal/** 外的全部 Runtime 子路径。
+        location ~ ^/agents/(?<agent_id>[^/]+)/runtimes/(?<runtime_id>[^/]+)(?<runtime_api>/.*)$ {
+            set $request_agent_id $agent_id;
+            set $request_runtime_id $runtime_id;
+            auth_request /_mboxmgr_request_context;
+            auth_request_set $agent_port $upstream_http_x_agent_port;
+            auth_request_set $effective_authorization $upstream_http_x_mbox_effective_authorization;
+            auth_request_set $effective_auth_method $upstream_http_x_mbox_effective_auth_method;
+            rewrite ^/agents/[^/]+/runtimes/[^/]+(/.*)$ $1 break;
+            proxy_pass http://127.0.0.1:$agent_port;
+            proxy_http_version 1.1;
+            proxy_set_header X-Mbox-Agent-ID $agent_id;
+            proxy_set_header X-Mbox-Runtime-ID $runtime_id;
+            proxy_set_header Authorization $effective_authorization;
+            proxy_set_header X-Agent-Auth-Method $effective_auth_method;
+            proxy_set_header X-Auth-Token "";
+            proxy_set_header X-Agent-Slug "";
+            proxy_set_header X-Mbox-Public-Base "";
+            proxy_set_header X-Mbox-Effective-Authorization "";
+            proxy_set_header X-Mbox-Effective-Auth-Method "";
+            proxy_set_header X-Mbox-Session-Token "";
+            proxy_set_header X-Mbox-Session-Auth-Method "";
+            proxy_set_header Cookie "";
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_buffering off;
+            proxy_request_buffering off;
+            proxy_read_timeout 60s;
+        }
+
+        location / {
+            return 404;
+        }
+
+        location = /_mboxmgr_request_context {
+            internal;
+            proxy_pass ${MBOX_MANAGER_UPSTREAM}/internal/agent-ui/request-context;
+            proxy_method GET;
+            proxy_pass_request_body off;
+            proxy_set_header Content-Length "";
+            proxy_set_header X-Mbox-Agent-ID $request_agent_id;
+            proxy_set_header X-Mbox-Runtime-ID $request_runtime_id;
+            proxy_set_header X-Agent-Slug $http_x_agent_slug;
+            proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+            proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Port $http_x_forwarded_port;
+            proxy_set_header Authorization $http_authorization;
+            proxy_set_header X-Agent-Auth-Method $http_x_agent_auth_method;
+            proxy_set_header Cookie $http_cookie;
+        }
+
+        # 8090 是纯数据面。Manager /internal/** 控制接口不得通过 UI 网关访问；
+        # Nginx 仅能通过上面的 internal auth_request location 查询 Runtime 上游。
+        location ^~ /internal/ {
+            return 404;
+        }
+
+        location = /healthz {
+            access_log off;
+            default_type application/json;
+            return 200 '{"status":"ok","service":"agent-ui"}';
+        }
+    }
+}

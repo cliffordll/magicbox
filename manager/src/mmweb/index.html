@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MagicBox Manager UI</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif }
+    * { box-sizing: border-box }
+    body { margin: 0; background: #090d18; color: #e8ecf8 }
+    main { width: min(1600px, calc(100% - 32px)); margin: 42px auto }
+    header, .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+    .header-actions { display: flex; flex-wrap: nowrap; gap: 8px }
+    h1 { margin: 0 } .sub, .empty { color: #8290aa }
+    .notice { margin: 20px 0; padding: 12px 14px; border-left: 3px solid #e6a23c;
+      background: #251d12; color: #edc27b }
+    .card { margin-top: 18px; border: 1px solid #24314a; border-radius: 14px;
+      background: #111827e8; overflow: hidden }
+    .capacity { margin-top: 18px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px }
+    .capacity div { padding: 13px 15px; border: 1px solid #24314a; border-radius: 10px;
+      background: #111827e8 }
+    .capacity span { display: block; color: #8290aa; font-size: 12px; margin-bottom: 5px }
+    .toolbar { padding: 16px; border-bottom: 1px solid #24314a }
+    input, button { font: inherit; color: inherit; border: 1px solid #31415e;
+      border-radius: 8px; padding: 9px 12px; background: #0d1524 }
+    input { min-width: 240px } button { cursor: pointer; background: #245da8; border-color: #3476cd }
+    button.secondary { background: #182235; border-color: #31415e }
+    button.warning { background: #7a4a12; border-color: #b66b18 }
+    button.danger { background: #7c2d35; border-color: #a23c47 }
+    button:disabled { opacity: .55; cursor: wait }
+    .error { color: #ff8c97; padding: 0 16px }
+    #content { overflow-x: auto }
+    table { width: 100%; min-width: 1380px; border-collapse: collapse }
+    th, td { padding: 13px 16px; border-bottom: 1px solid #24314a; text-align: left }
+    th { color: #8290aa; font-size: 13px } tr:last-child td { border-bottom: 0 }
+    .state { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #26334b }
+    .state.running { color: #72e5a6 } .state.restarting { color: #edc27b }
+    .state.failed { color: #ff8c97 }
+    th:last-child, .action-cell { width: 1%; min-width: 190px; white-space: nowrap }
+    .actions { display: inline-flex; flex-wrap: nowrap; gap: 7px; white-space: nowrap }
+    .actions button { flex: 0 0 32px; width: 32px; height: 32px; padding: 6px;
+      display: grid; place-items: center }
+    .actions svg { width: 17px; height: 17px; fill: none; stroke: currentColor;
+      stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+    .empty { padding: 36px; text-align: center }
+    .chat-row[hidden] { display: none } .chat-row td { padding: 0; background: #0b1220 }
+    .chat-panel { border-top: 1px solid #31415e; border-bottom: 1px solid #31415e }
+    .chat-head { padding: 12px 16px; border-bottom: 1px solid #24314a }
+    .messages { min-height: 180px; max-height: 360px; overflow-y: auto; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px }
+    .message { max-width: 85%; padding: 10px 12px; border-radius: 10px; white-space: pre-wrap;
+      line-height: 1.5; background: #172238 }
+    .message.user { align-self: flex-end; background: #205a96 }
+    .chat-form { padding: 14px 16px; border-top: 1px solid #24314a; display: flex; gap: 10px }
+    .chat-form input { flex: 1 }
+    .log-stream { margin: 0; padding: 14px 16px; max-height: 320px; overflow: auto;
+      white-space: pre-wrap; color: #c8d2e7; font: 12px/1.55 Consolas, monospace }
+    .log-label { color: #74afff }
+    .log-controls { display: flex; gap: 8px }
+    @media(max-width: 760px) {
+      .capacity { grid-template-columns: repeat(2, 1fr) }
+      .toolbar { align-items: stretch; flex-direction: column } input { width: 100% } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>MagicBox Manager UI</h1><div class="sub">本地 Agent Runtime 管理</div></div>
+    <div class="header-actions">
+      <button id="drain" class="warning">进入 Drain</button>
+      <button id="refresh" class="secondary">刷新</button>
+    </div>
+  </header>
+  <div class="notice">管理界面可启停 Agent，仅应在可信内部网络中启用。</div>
+  <section id="capacity" class="capacity" aria-label="Runtime 容量"></section>
+  <section class="card">
+    <form id="create" class="toolbar">
+      <input id="agentId" maxlength="128" placeholder="输入新的 Agent ID" required>
+      <input id="runtimeId" maxlength="128" placeholder="输入稳定 Runtime ID" required>
+      <input id="runtimeSpec" maxlength="128" placeholder="Runtime Spec，例如 agent-mock-v1" required>
+      <input id="runtimeGeneration" type="number" min="1" value="1" aria-label="Generation">
+      <input id="runtimeParameters" placeholder='可选参数 JSON，例如 {"app_id":"app-123"}'>
+      <button id="createSubmit" type="submit">创建并启动</button>
+    </form>
+    <p id="error" class="error" hidden></p>
+    <div id="content"><div class="empty">正在加载 Runtime…</div></div>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const icons = {
+    pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>',
+    resume: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>',
+    logs: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"/></svg>'
+  };
+
+  function setIcon(button, label, icon) {
+    button.innerHTML = icons[icon];
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, options);
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try { detail = (await response.json()).detail || detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    return response.status === 204 ? null : response.json();
+  }
+
+  function runtimePath(agentId, runtimeId) {
+    return `/internal/agents/${encodeURIComponent(agentId)}/runtimes/${encodeURIComponent(runtimeId)}`;
+  }
+
+  function actionButton(label, action, agentId, runtimeId, style = "secondary", icon = action) {
+    const button = document.createElement("button");
+    button.type = "button"; button.className = style; setIcon(button, label, icon);
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await api(`${runtimePath(agentId, runtimeId)}/${action}`, { method: "POST" });
+        await load();
+      } catch (error) { showError(error); }
+      finally { button.disabled = false; }
+    });
+    return button;
+  }
+
+  function createLogDetails(agentId, runtimeId) {
+    const row = document.createElement("tr"); row.className = "chat-row log-row"; row.hidden = true;
+    const cell = document.createElement("td"); cell.colSpan = 11;
+    const panel = document.createElement("div"); panel.className = "chat-panel";
+    const head = document.createElement("div"); head.className = "toolbar chat-head";
+    const title = document.createElement("strong");
+    title.textContent = `Runtime 日志：${agentId} / ${runtimeId}`;
+    const controls = document.createElement("div"); controls.className = "log-controls";
+    const refresh = document.createElement("button"); refresh.type = "button";
+    refresh.className = "secondary"; refresh.textContent = "刷新日志";
+    const close = document.createElement("button"); close.type = "button";
+    close.className = "secondary"; close.textContent = "收起";
+    const output = document.createElement("pre"); output.className = "log-stream";
+    output.textContent = "正在加载日志…";
+    controls.append(refresh, close); head.append(title, controls); panel.append(head, output);
+    cell.append(panel); row.append(cell);
+
+    async function loadLogs() {
+      refresh.disabled = true;
+      try {
+        const logs = await api(`${runtimePath(agentId, runtimeId)}/logs?tail=200&stream=all`);
+        const parts = [];
+        if (logs.stdout) parts.push(`==> stdout <==\n${logs.stdout}`);
+        if (logs.stderr) parts.push(`==> stderr <==\n${logs.stderr}`);
+        output.textContent = parts.join("\n\n") || "暂无日志";
+        output.scrollTop = output.scrollHeight;
+      } catch (error) { output.textContent = `加载失败：${error.message}`; }
+      finally { refresh.disabled = false; }
+    }
+
+    refresh.addEventListener("click", loadLogs);
+    close.addEventListener("click", () => { row.hidden = true; });
+    return {
+      row,
+      open: () => { row.hidden = !row.hidden; if (!row.hidden) loadLogs(); }
+    };
+  }
+
+  function render(items) {
+    if (!items.length) {
+      $("content").innerHTML = '<div class="empty">尚未创建 Runtime</div>';
+      return;
+    }
+    const table = document.createElement("table");
+    table.innerHTML = "<thead><tr><th>Agent ID</th><th>Runtime ID</th><th>Runtime Spec</th><th>Generation</th><th>状态</th><th>PID</th><th>端口</th><th>启动时间</th><th>能力</th><th>最近错误</th><th>操作</th></tr></thead>";
+    const body = document.createElement("tbody");
+    for (const runtime of items) {
+      const row = document.createElement("tr");
+      const values = [runtime.agent_id, runtime.runtime_id, runtime.runtime_spec,
+        runtime.generation, runtime.state, runtime.pid ?? "-",
+        runtime.port ?? "-", runtime.started_at ? new Date(runtime.started_at).toLocaleString() : "-",
+        Object.entries(runtime.capabilities ?? {}).filter(([, enabled]) => enabled)
+          .map(([name]) => name).sort().join(", ") || "-",
+        runtime.last_error ?? "-"];
+      values.forEach((value, index) => {
+        const cell = document.createElement("td");
+        if (index === 4) {
+          const badge = document.createElement("span");
+          badge.className = `state ${runtime.state}`; badge.textContent = value; cell.append(badge);
+        } else cell.textContent = value;
+        row.append(cell);
+      });
+      const actionCell = document.createElement("td"); actionCell.className = "action-cell";
+      const actions = document.createElement("div"); actions.className = "actions";
+      const logDetails = createLogDetails(runtime.agent_id, runtime.runtime_id);
+      const logs = document.createElement("button");
+      logs.type = "button"; logs.className = "secondary"; setIcon(logs, "查看日志", "logs");
+      logs.addEventListener("click", logDetails.open);
+      if (runtime.state === "running") {
+        actions.append(logs);
+        if (runtime.capabilities?.pause) {
+          actions.append(actionButton("暂停", "pause", runtime.agent_id, runtime.runtime_id));
+        }
+      } else {
+        actions.append(logs);
+        if (runtime.state === "paused" && runtime.capabilities?.resume) {
+          actions.append(actionButton("恢复", "resume", runtime.agent_id, runtime.runtime_id));
+        }
+      }
+      if (runtime.state !== "stopped") {
+        actions.append(actionButton("停止", "stop", runtime.agent_id, runtime.runtime_id, "danger"));
+      }
+      actionCell.append(actions); row.append(actionCell);
+      body.append(row, logDetails.row);
+    }
+    table.append(body); $("content").replaceChildren(table);
+  }
+
+  function showError(error) { $("error").textContent = error.message; $("error").hidden = false; }
+
+  function renderCapacity(capacity) {
+    const values = [
+      ["Manager 状态", capacity.manager_state],
+      ["活动 Runtime", `${capacity.active_runtimes} / ${capacity.active_runtime_limit}`],
+      ["剩余槽位", capacity.available_runtime_slots],
+      ["启动中 / 等待中", `${capacity.starts_in_progress} / ${capacity.starts_pending}`],
+      ["容量账本", capacity.capacity_consistent ? "一致" : `异常 (${capacity.capacity_inconsistency})`],
+      ["启动并发 / 单 Agent", `${capacity.concurrent_start_limit} / ${capacity.per_agent_runtime_limit}`]
+    ];
+    $("capacity").replaceChildren(...values.map(([label, value]) => {
+      const card = document.createElement("div");
+      const name = document.createElement("span"); name.textContent = label;
+      const content = document.createElement("strong"); content.textContent = value;
+      card.append(name, content); return card;
+    }));
+    $("createSubmit").disabled =
+      capacity.manager_state !== "ready" || !capacity.capacity_consistent ||
+      capacity.available_runtime_slots === 0;
+    $("drain").disabled = capacity.manager_state !== "ready";
+  }
+
+  async function load() {
+    $("error").hidden = true;
+    try {
+      const [runtimes, capacity] = await Promise.all([
+        api("/internal/runtimes"), api("/internal/capacity")
+      ]);
+      renderCapacity(capacity); render(runtimes.items);
+    }
+    catch (error) { showError(error); }
+  }
+
+  $("refresh").addEventListener("click", load);
+  $("drain").addEventListener("click", async () => {
+    if (!window.confirm("进入 Drain 后将拒绝创建新的 Runtime，是否继续？")) return;
+    $("drain").disabled = true;
+    try {
+      await api("/internal/drain", { method: "POST" });
+      await load();
+    } catch (error) {
+      showError(error);
+      $("drain").disabled = false;
+    }
+  });
+  $("create").addEventListener("submit", async event => {
+    event.preventDefault();
+    const agentId = $("agentId").value.trim();
+    const runtimeId = $("runtimeId").value.trim();
+    const runtimeSpec = $("runtimeSpec").value.trim();
+    const generation = Number.parseInt($("runtimeGeneration").value, 10);
+    const rawParameters = $("runtimeParameters").value.trim();
+    if (!agentId || !runtimeId || !runtimeSpec || generation < 1) return;
+    try {
+      const parameters = rawParameters ? JSON.parse(rawParameters) : {};
+      if (parameters === null || Array.isArray(parameters) || typeof parameters !== "object" ||
+          Object.values(parameters).some(value => typeof value !== "string")) {
+        throw new Error("Runtime 参数必须是值均为字符串的 JSON 对象");
+      }
+      await api(`/internal/agents/${encodeURIComponent(agentId)}/runtimes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          runtime_id: runtimeId,
+          runtime_spec: runtimeSpec,
+          generation,
+          parameters
+        })
+      });
+      $("agentId").value = "";
+      $("runtimeId").value = "";
+      $("runtimeParameters").value = "";
+      await load();
+    } catch (error) { showError(error); }
+  });
+  load();
+</script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mboxmgr-worker-ingress
+  labels:
+    app.kubernetes.io/name: mboxmgr-worker
+    app.kubernetes.io/part-of: mbox
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mboxmgr-worker
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              manager.mbox.local/manager-client: "true"
+      ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              manager.mbox.local/agent-ui-client: "true"
+      ports:
+        - protocol: TCP
+          port: 8090

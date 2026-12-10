@@ -1,0 +1,24 @@
+ARG AGENT_UI_IMAGE
+ARG NGINX_IMAGE=nginx:1.27-alpine
+
+FROM ${AGENT_UI_IMAGE} AS frontend
+FROM ${NGINX_IMAGE}
+
+ENV MBOX_MANAGER_NGINX_PORT=8090 \
+    MBOX_MANAGER_UPSTREAM=http://127.0.0.1:8080 \
+    MBOX_MANAGER_IDAM_UPSTREAM=http://127.0.0.1:32101 \
+    MBOX_MANAGER_WORKSPACE=/var/lib/mboxmgr
+
+RUN mkdir -p /var/lib/mboxmgr/nginx/logs /var/lib/mboxmgr/nginx/temp
+
+COPY --from=frontend /usr/share/nginx/html/dist/ /usr/share/nginx/html/
+COPY nginx/nginx.conf.template /etc/nginx/templates/nginx.conf.template
+COPY scripts/start-nginx-container.sh /usr/local/bin/start-nginx-container
+RUN sed -i 's/\r$//' /usr/local/bin/start-nginx-container \
+    && chmod 0755 /usr/local/bin/start-nginx-container
+
+LABEL manager.mbox.local/agent-ui-contract="v1"
+
+EXPOSE 8090
+ENTRYPOINT ["/usr/local/bin/start-nginx-container"]
+CMD ["run"]
