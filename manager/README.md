@@ -86,7 +86,7 @@ kubectl exec <worker-pod> -c manager-runtime -- mmctl health
 ## 运维与开发文档
 
 - [Runtime Spec、生命周期和 HTTP 接口](docs/api-boundaries.md)
-- [本地 Nginx、镜像、Kubernetes 与联调](docs/deployment.md)
+- [本地 Nginx、组合镜像、Kubernetes 与联调](docs/deployment.md)
 - [Mock Agent API 与恢复示例](mock/README.md)
 - [Manager 鉴权设计草案](docs/auth.md)
 

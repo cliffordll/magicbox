@@ -461,6 +461,7 @@ class RuntimeManager:
         runtime_parameters: dict[str, str] | None = None,
         generation: int = 1,
         agent_port: int | None = None,
+        create_only: bool = False,
     ) -> RuntimeStatus:
         resolved_spec = self._runtime_specs.resolve(runtime_spec)
         if resolved_spec is None:
@@ -479,6 +480,7 @@ class RuntimeManager:
             generation,
             resolved_spec,
             config_hash,
+            create_only=create_only,
         )
         if isinstance(reserved, RuntimeStatus):
             return reserved
@@ -494,67 +496,76 @@ class RuntimeManager:
                 resolved_spec.name,
             )
 
-        status = self._new_starting_status(
-            agent_id,
-            runtime_id,
-            generation,
-            resolved_spec.name,
-        )
-        home = RuntimeHome.create(self._runtimes_dir, runtime_id)
-        if self._repository is not None:
+        background_started = False
+        try:
+            status = self._new_starting_status(
+                agent_id,
+                runtime_id,
+                generation,
+                resolved_spec.name,
+            )
             try:
-                started_at = status.started_at or datetime.now(UTC)
-                self._repository.create(
-                    StoredRuntime(
-                        runtime_id=runtime_id,
-                        generation=generation,
-                        agent_id=agent_id,
-                        runtime_spec=resolved_spec.name,
-                        runtime_spec_hash=resolved_spec.digest,
-                        runtime_config_hash=config_hash,
-                        runtime_parameters=dict(parameters),
-                        pid=None,
-                        port=None,
-                        state=RuntimePhase.STARTING,
-                        runtime_dir=home.root,
-                        version=resolved_spec.name,
-                        restart_count=0,
-                        last_error=None,
-                        started_at=started_at,
-                        stopped_at=None,
-                        updated_at=started_at,
-                        capabilities={},
+                home = RuntimeHome.create(self._runtimes_dir, runtime_id)
+            except OSError as exc:
+                raise RuntimeUnavailableError("Runtime workspace could not be prepared") from exc
+            if self._repository is not None:
+                try:
+                    started_at = status.started_at or datetime.now(UTC)
+                    self._repository.create(
+                        StoredRuntime(
+                            runtime_id=runtime_id,
+                            generation=generation,
+                            agent_id=agent_id,
+                            runtime_spec=resolved_spec.name,
+                            runtime_spec_hash=resolved_spec.digest,
+                            runtime_config_hash=config_hash,
+                            runtime_parameters=dict(parameters),
+                            pid=None,
+                            port=None,
+                            state=RuntimePhase.STARTING,
+                            runtime_dir=home.root,
+                            version=resolved_spec.name,
+                            restart_count=0,
+                            last_error=None,
+                            started_at=started_at,
+                            stopped_at=None,
+                            updated_at=started_at,
+                            capabilities={},
+                        )
                     )
-                )
-            except Exception as exc:
+                except Exception as exc:
+                    raise RuntimeConflictError(
+                        "Runtime starting state could not be persisted"
+                    ) from exc
+            async with self._lock:
+                if self._manager_state == ManagerPhase.READY:
+                    self._pending_statuses[runtime_id] = status
+                    self._start_monotonic[runtime_id] = time.monotonic()
+                    self._update_runtime_metrics_locked()
+                    task = asyncio.create_task(
+                        self._finish_background_start(
+                            status,
+                            resolved_spec,
+                            config_hash,
+                            parameters,
+                            agent_port,
+                        )
+                    )
+                    self._background_starts[runtime_id] = task
+                    background_started = True
+                    return status.model_copy(deep=True)
+            await self._record_terminal_start(
+                status,
+                resolved_spec,
+                config_hash,
+                parameters,
+                RuntimePhase.STOPPED,
+                "Runtime start was cancelled because MagicBox Manager is draining",
+            )
+            return status.model_copy(deep=True)
+        finally:
+            if not background_started:
                 await self._release_start_reservation(agent_id, runtime_id)
-                raise RuntimeConflictError("Runtime starting state could not be persisted") from exc
-        async with self._lock:
-            if self._manager_state == ManagerPhase.READY:
-                self._pending_statuses[runtime_id] = status
-                self._start_monotonic[runtime_id] = time.monotonic()
-                self._update_runtime_metrics_locked()
-                task = asyncio.create_task(
-                    self._finish_background_start(
-                        status,
-                        resolved_spec,
-                        config_hash,
-                        parameters,
-                        agent_port,
-                    )
-                )
-                self._background_starts[runtime_id] = task
-                return status.model_copy(deep=True)
-        await self._record_terminal_start(
-            status,
-            resolved_spec,
-            config_hash,
-            parameters,
-            RuntimePhase.STOPPED,
-            "Runtime start was cancelled because MagicBox Manager is draining",
-        )
-        await self._release_start_reservation(agent_id, runtime_id)
-        return status.model_copy(deep=True)
 
     async def accept_persisted_start(
         self,
@@ -904,6 +915,7 @@ class RuntimeManager:
         runtime_config_hash: str,
         *,
         resume_stopped: bool = False,
+        create_only: bool = False,
     ) -> RuntimeStatus | asyncio.Event | None:
         async with self._lock:
             if runtime_id in self._background_deletes:
@@ -916,6 +928,9 @@ class RuntimeManager:
                     f"MagicBox Manager is {self._manager_state.value.replace('_', ' ')}"
                 )
             pending = self._runtime_start_reservations.get(runtime_id)
+            existing = self._runtimes.get(runtime_id)
+            if create_only and (pending is not None or existing is not None):
+                raise RuntimeConflictError(f"Runtime {runtime_id} already exists or is starting")
             if pending is not None:
                 if (
                     pending.agent_id == agent_id
@@ -926,7 +941,6 @@ class RuntimeManager:
                 ):
                     return pending.completed
                 raise RuntimeConflictError(f"Runtime {runtime_id} creation is already in progress")
-            existing = self._runtimes.get(runtime_id)
             if existing is not None:
                 resume_existing = False
                 if existing.status.agent_id != agent_id:
@@ -1348,9 +1362,11 @@ class RuntimeManager:
                         raise RuntimeTimeoutError("Startup cleanup timed out; retry stop") from exc
                     raise
 
-    async def stop(self, agent_id: str, runtime_id: str) -> RuntimeStatus:
+    async def stop(
+        self, agent_id: str, runtime_id: str, *, expected_generation: int | None = None
+    ) -> RuntimeStatus:
         try:
-            result = await self._stop(agent_id, runtime_id)
+            result = await self._stop(agent_id, runtime_id, expected_generation=expected_generation)
         except Exception:
             self._record_lifecycle("stop", "failure", agent_id, runtime_id)
             raise
@@ -1389,13 +1405,17 @@ class RuntimeManager:
             triggered_at=triggered_at,
         )
 
-    async def _stop(self, agent_id: str, runtime_id: str) -> RuntimeStatus:
+    async def _stop(
+        self, agent_id: str, runtime_id: str, *, expected_generation: int | None = None
+    ) -> RuntimeStatus:
         background_start: asyncio.Task[None] | None = None
         async with self._lock:
             pending = self._pending_statuses.get(runtime_id)
             if pending is not None:
                 if pending.agent_id != agent_id:
                     raise RuntimeNotFoundError("Runtime not found")
+                if expected_generation is not None and pending.generation != expected_generation:
+                    raise RuntimeConflictError("Runtime generation has changed")
                 pending.stop_requested_at = datetime.now(UTC)
                 self._stop_monotonic[runtime_id] = time.monotonic()
                 background_start = self._background_starts.get(runtime_id)
@@ -1406,10 +1426,12 @@ class RuntimeManager:
             status = await self.get(runtime_id, agent_id)
             if status is None:
                 raise RuntimeNotFoundError("Runtime not found")
-            return await self._stop(agent_id, runtime_id)
+            return await self._stop(agent_id, runtime_id, expected_generation=expected_generation)
         stop_task: asyncio.Task[RuntimeStatus] | None = None
         async with self._lock:
             runtime = self._require(runtime_id, agent_id)
+            if expected_generation is not None and runtime.status.generation != expected_generation:
+                raise RuntimeConflictError("Runtime generation has changed")
             if runtime.status.state == RuntimePhase.STOPPED and (
                 runtime.agent_process is None or runtime.agent_process.returncode is not None
             ):

@@ -3,7 +3,9 @@ import shutil
 import socket
 import subprocess
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -18,7 +20,27 @@ ASSETS = {
 }
 
 
-def test_runtime_pdfjs_serves_static_files(tmp_path: Path) -> None:
+@pytest.fixture
+def worker_context_url():
+    class ContextHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            responses = {"invalid": 400, "missing": 404, "stopped": 403, "unavailable": 503}
+            self.send_response(responses[self.headers["X-Mbox-Runtime-ID"]])
+            self.end_headers()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ContextHandler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_worker_routes_pdfjs_and_reports_context_errors(
+    tmp_path: Path, worker_context_url: str
+) -> None:
     nginx = shutil.which("nginx")
     if not nginx:
         pytest.skip("Nginx is required for the Worker HTTP test")
@@ -44,7 +66,7 @@ def test_runtime_pdfjs_serves_static_files(tmp_path: Path) -> None:
         "UI_ROOT": "ui",
         "NGINX_LISTEN": f"127.0.0.1:{port}",
         "DNS_RESOLVER": "127.0.0.1",
-        "UPSTREAM": "http://127.0.0.1:1",
+        "UPSTREAM": worker_context_url,
         "IDAM_UPSTREAM": "http://127.0.0.1:1",
         "CLIENT_MAX_BODY_SIZE": "16m",
     }
@@ -85,6 +107,14 @@ def test_runtime_pdfjs_serves_static_files(tmp_path: Path) -> None:
                 with pytest.raises(HTTPError) as error:
                     urlopen(f"{origin}{path}", timeout=2)
                 assert error.value.code == 404
+            for runtime_id, expected in (
+                ("invalid", 400), ("missing", 404), ("stopped", 403), ("unavailable", 503)
+            ):
+                for path in ("api/test", "api/idam/v1/token"):
+                    url = f"{origin}/agents/test-agent/runtimes/{runtime_id}/{path}"
+                    with pytest.raises(HTTPError) as error:
+                        urlopen(url, timeout=2)
+                    assert error.value.code == expected
         finally:
             if process.poll() is None:
                 try:

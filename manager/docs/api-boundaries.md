@@ -270,6 +270,10 @@ POST 和受信 Spec 完成。
 Spec 必须先注册再使用；引用不存在返回 422，同一 Runtime 身份但 Spec 或摘要不一致返回
 409。配置文件无效时 MagicBox Manager 拒绝启动。
 
+测试工具可通过创建接口的 `create_only=true` 查询参数要求新建实例。Runtime ID 已存在或
+正在创建时返回 409。停止接口的可选查询参数 `expected_generation` 用于校验当前实例代次，
+不匹配时返回 409。
+
 新建请求返回 202 和 `starting`；Platform 轮询状态直到 `running` 或 `failed`。相同
 generation、Spec 摘要和参数摘要保持幂等；较低 generation 返回 409，较高 generation
 由 Manager 停止旧进程树后受控替换。进程异常时，Manager 仅按受信 Spec 的有界重启策略

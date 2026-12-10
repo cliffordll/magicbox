@@ -7,6 +7,7 @@ import argparse
 import json
 import time
 from urllib import error, parse, request
+from uuid import uuid4
 
 
 class RequestError(RuntimeError):
@@ -58,10 +59,13 @@ def wait_for_terminal_start(
     url: str,
     deadline: float,
     interval: float,
+    expected_generation: int,
 ) -> dict[str, object]:
     last_state = ""
     while time.monotonic() < deadline:
         _, status = call_json("GET", url)
+        if status.get("generation") != expected_generation:
+            raise RuntimeError("Runtime generation has changed")
         state = str(status.get("state", "unknown"))
         if state != last_state:
             print(f"Runtime 状态：{state}")
@@ -92,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--manager-url", default="http://127.0.0.1:8080")
     parser.add_argument("--agent-id", required=True)
-    parser.add_argument("--runtime-id", required=True)
+    parser.add_argument("--runtime-id", help="Runtime ID (default: unique ID for this run)")
     parser.add_argument("--runtime-spec", required=True)
     parser.add_argument("--generation", type=int, default=1)
     parser.add_argument("--param", action="append", type=parse_parameter, default=[])
@@ -111,31 +115,30 @@ def main() -> int:
     if args.generation < 1:
         raise SystemExit("--generation must be at least 1")
 
-    item_url = runtime_url(args.manager_url, args.agent_id, args.runtime_id)
-    try:
-        call_json("GET", item_url)
-    except RequestError as exc:
-        if exc.status != 404:
-            raise
-    else:
-        raise SystemExit("refusing to reuse or stop an existing Runtime")
-
+    runtime_id = args.runtime_id if args.runtime_id is not None else f"runtime-e2e-{uuid4().hex}"
+    collection_url = runtime_url(args.manager_url, args.agent_id)
+    item_url = runtime_url(args.manager_url, args.agent_id, runtime_id)
     created = False
     try:
         payload: dict[str, object] = {
-            "runtime_id": args.runtime_id,
+            "runtime_id": runtime_id,
             "runtime_spec": args.runtime_spec,
             "generation": args.generation,
             "parameters": dict(args.param),
         }
         status_code, accepted = call_json(
             "POST",
-            runtime_url(args.manager_url, args.agent_id),
+            f"{collection_url}?create_only=true",
             payload,
             timeout=15,
         )
         if status_code != 202:
             raise RuntimeError(f"expected a newly accepted Runtime, got HTTP {status_code}")
+        if (
+            accepted.get("runtime_id") != runtime_id
+            or accepted.get("generation") != args.generation
+        ):
+            raise RuntimeError("Manager returned an unexpected Runtime identity")
         created = True
         print(f"Runtime 创建已接受：{accepted.get('runtime_id')}")
 
@@ -143,6 +146,7 @@ def main() -> int:
             item_url,
             time.monotonic() + args.startup_timeout,
             args.poll_interval,
+            args.generation,
         )
         component = status.get("components", {}).get("agent", {})
         print(f"Runtime 已运行：pid={component.get('pid')} port={component.get('port')}")
@@ -153,7 +157,7 @@ def main() -> int:
             probe(
                 args.probe_url_template.format(
                     agent_id=parse.quote(args.agent_id, safe=""),
-                    runtime_id=parse.quote(args.runtime_id, safe=""),
+                    runtime_id=parse.quote(runtime_id, safe=""),
                 ),
                 timeout=15,
             )
@@ -173,7 +177,8 @@ def main() -> int:
     finally:
         if created and not args.keep_runtime:
             try:
-                call_json("POST", f"{item_url}/stop", timeout=15)
+                stop_url = f"{item_url}/stop?expected_generation={args.generation}"
+                call_json("POST", stop_url, timeout=15)
                 print("测试 Runtime 已停止")
             except Exception as stop_error:
                 print(f"警告：测试 Runtime 停止失败：{stop_error}")

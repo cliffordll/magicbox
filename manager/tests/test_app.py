@@ -415,14 +415,17 @@ def test_runtime_start_returns_immediately_and_can_be_stopped_while_starting() -
             await asyncio.sleep(60)
 
         manager._start_process = slow_start
+        collection = "/internal/agents/agent-slow/runtimes"
+        payload = {"runtime_id": "runtime-slow", "runtime_spec": "agent-mock-v1"}
+        blocked_home = app.state.workspace.runtimes_dir / "runtime-slow"
+        blocked_home.write_text("directory collision", encoding="utf-8")
+        unavailable = client.post(collection, json=payload)
+        assert unavailable.status_code == 503
+        assert client.get("/internal/capacity").json()["available_runtime_slots"] == 32
+        blocked_home.unlink()
+
         started_at = time.perf_counter()
-        response = client.post(
-            "/internal/agents/agent-slow/runtimes",
-            json={
-                "runtime_id": "runtime-slow",
-                "runtime_spec": "agent-mock-v1",
-            },
-        )
+        response = client.post(f"{collection}?create_only=true", json=payload)
         assert response.status_code == 202
         assert response.json()["state"] == "starting"
         assert time.perf_counter() - started_at < 1
@@ -430,7 +433,13 @@ def test_runtime_start_returns_immediately_and_can_be_stopped_while_starting() -
         assert accepted is not None
         assert accepted.state == RuntimePhase.STARTING
 
-        stopped = client.post("/internal/agents/agent-slow/runtimes/runtime-slow/stop")
+        duplicate = client.post(f"{collection}?create_only=true", json=payload)
+        assert duplicate.status_code == 409
+        stale_stop = client.post(f"{collection}/runtime-slow/stop?expected_generation=2")
+        assert stale_stop.status_code == 409
+        assert client.get(f"{collection}/runtime-slow").json()["state"] == "starting"
+
+        stopped = client.post(f"{collection}/runtime-slow/stop?expected_generation=1")
         assert stopped.status_code == 200
         assert stopped.json()["state"] == "stopped"
         repeated = client.post("/internal/agents/agent-slow/runtimes/runtime-slow/stop")

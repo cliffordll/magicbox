@@ -61,13 +61,111 @@ MagicBox Manager 通过操作系统子进程启动 Agent Process。Kubernetes �
 - Runtime Spec 中声明的稳定绝对命令路径；
 - Python Runtime 使用 `venv` 时所需的 `python -m venv` 能力。
 
-项目 Dockerfile 提供带 Mock Agent 的开发镜像。构建生产镜像时，通过派生镜像安装
-真实 Agent，并挂载包含容器内启动路径、参数和环境变量的 Runtime Spec。生产环境
-应关闭 Mock 模式。镜像声明 `manager.mbox.local/manager-runtime-contract=v1` 后，可运行：
+### 创建构建目录
+
+[开发镜像](#开发镜像)用于运行 Mock Agent。真实 Agent 的组合镜像可在单独的构建目录制作：
+
+```text
+build-mbox-mgr/
+├── Dockerfile
+├── manager/                 # 从 MagicBox 复制
+└── integration/
+    └── start-agent.sh       # 真实 Agent 的启动适配器
+```
+
+下面的 Dockerfile 以含真实 Agent 的 Linux 镜像为基础，安装 MagicBox Manager 到独立 Python
+环境。示例要求基础镜像提供 Python 3.12 和 `venv`。构建时只复制 Manager 的打包文件、
+源码和启动适配器。
+
+```dockerfile
+ARG AGENT_IMAGE
+FROM ${AGENT_IMAGE}
+
+USER 0:0
+WORKDIR /opt/mbox/manager
+
+COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
+COPY manager/pyproject.toml manager/uv.lock manager/README.md ./
+COPY manager/src ./src
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/mbox/venv
+RUN python -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version' \
+    && uv sync --frozen --no-dev --no-editable --python "$(command -v python)" \
+    && mkdir -p /var/lib/mboxmgr /etc/mboxmgr
+
+COPY integration/start-agent.sh /opt/agent/start.sh
+RUN chmod 0755 /opt/agent/start.sh
+
+ENV PATH="/opt/mbox/venv/bin:${PATH}" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MBOX_MANAGER_HOST=0.0.0.0 \
+    MBOX_MANAGER_PORT=8080 \
+    MBOX_MANAGER_WORKSPACE=/var/lib/mboxmgr \
+    MBOX_MANAGER_RUNTIME_SPECS=/etc/mboxmgr/runtime-specs.json \
+    MBOX_MANAGER_AGENT_MOCK_ENABLED=false \
+    MBOX_MANAGER_ADMIN_UI_ENABLED=false
+
+LABEL manager.mbox.local/manager-runtime-contract="v1"
+EXPOSE 8080
+ENTRYPOINT ["/opt/mbox/venv/bin/mboxmgr"]
+```
+
+从 `build-mbox-mgr/` 构建，将 `AGENT_IMAGE` 换成实际基础镜像的固定版本或 digest：
 
 ```bash
-MBOX_MANAGER_IMAGE_AGENT_COMMAND=/opt/agent/start.sh bash scripts/check-runtime-image.sh registry.example.com/mbox/mboxmgr-runtime:1.0.0
+docker build \
+  --build-arg AGENT_IMAGE=registry.example.com/private/agent:1.2.3 \
+  -t mbox-mgr:0.1.0 .
 ```
+
+### 配置真实 Agent
+
+`start-agent.sh` 使用 LF 换行，最后用 `exec` 启动 Agent 进程。若 Agent 是 Python
+程序，使用基础镜像里 Agent 原有的 Python 绝对路径，以便加载其依赖。Manager 会注入
+`MBOX_AGENT_ID`、`MBOX_RUNTIME_ID`、`MBOX_RUNTIME_PORT`、`MBOX_RUNTIME_DIR` 和
+`MBOX_RUNTIME_BASE_PATH`。Agent 在分配的端口上监听，并通过 `GET /internal/status`
+返回匹配的 Agent ID、Runtime ID 和工作目录。适配器负责将这些值映射到 Agent
+自己的参数和环境变量。更多字段见 [Runtime 接口契约](api-boundaries.md)。
+
+下面是指向适配器的最小 `runtime-specs.json`。调用创建 Runtime 接口时，
+`runtime_spec` 使用 `agent-runtime-v1`。
+
+```json
+{
+  "specs": {
+    "agent-runtime-v1": {
+      "command": ["/opt/agent/start.sh"]
+    }
+  }
+}
+```
+
+启动 Manager 前，将包含至少一个有效 Spec 的配置只读挂载到 `/etc/mboxmgr/runtime-specs.json`。Agent 的服务地址和依赖配置在
+部署时提供，凭据通过 Kubernetes Secret 文件挂载，再由 Runtime Spec 的 `secrets` 映射。
+Worker Nginx 继续使用独立镜像。
+
+### 验证组合镜像
+
+从 MagicBox 的 `manager/` 目录检查组合镜像的标签、CLI 和 Agent 入口：
+
+```bash
+MBOX_MANAGER_IMAGE_AGENT_COMMAND=/opt/agent/start.sh \
+  bash scripts/check-runtime-image.sh mbox-mgr:0.1.0
+```
+
+从存放实际 `runtime-specs.json` 的目录运行镜像。本机通过 `18080` 访问容器内的 `8080`：
+
+```bash
+docker run --rm --name mbox-worker \
+  --publish 127.0.0.1:18080:8080 \
+  --mount "type=bind,source=$(pwd)/runtime-specs.json,target=/etc/mboxmgr/runtime-specs.json,readonly" \
+  mbox-mgr:0.1.0
+```
+
+另开终端，用 `docker exec mbox-worker mmctl health` 检查 Manager。再按
+[真实 Runtime E2E](#真实-runtime-e2e) 创建实例，核对状态进入 `running`，并验证 Agent
+业务接口能返回响应。若在本机运行，将 E2E 的 `--manager-url` 指向 `http://127.0.0.1:18080`。
 
 ## Kubernetes 参考清单
 
@@ -89,9 +187,21 @@ MBOX_MANAGER_IMAGE_AGENT_COMMAND=/opt/agent/start.sh bash scripts/check-runtime-
 参考资源值 `1 CPU / 8Gi` 和 300 秒 drain 是参考初始值。
 真实聊天、插件和工具调用压测完成前，不得把它当作最终生产容量。
 
+Worker 需要在部署的命名空间内找到 `mboxmgr-runtime-specs` 和 `mboxmgr-nginx-config`。
+从 `manager/` 运行以下命令，替换命名空间和实际 Runtime Spec 路径：
+
 ```bash
-kubectl -n <worker-namespace> apply -k deploy/kubernetes
-kubectl -n <worker-namespace> rollout status deployment/mboxmgr-worker
+worker_namespace=mbox-worker
+runtime_specs=/path/to/runtime-specs.json
+kubectl create namespace "$worker_namespace" --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n "$worker_namespace" create configmap mboxmgr-runtime-specs \
+  --from-file=runtime-specs.json="$runtime_specs" --dry-run=client -o yaml \
+  | kubectl -n "$worker_namespace" apply -f -
+kubectl -n "$worker_namespace" create configmap mboxmgr-nginx-config \
+  --from-file=nginx.conf.template=nginx/nginx.conf.template --dry-run=client -o yaml \
+  | kubectl -n "$worker_namespace" apply -f -
+kubectl -n "$worker_namespace" apply -k deploy/kubernetes
+kubectl -n "$worker_namespace" rollout status deployment/mboxmgr-worker
 ```
 
 模板默认使用 `emptyDir`。需要保留 Runtime 配置和用户数据时，把 `workspace` volume 改为
@@ -120,24 +230,25 @@ kubectl -n <worker-namespace> port-forward svc/mboxmgr 8080:8080
 kubectl -n <worker-namespace> port-forward svc/mboxmgr-agent-ui 8090:8090
 ```
 
-在另一个终端执行。`--probe-url-template` 必须替换为真实 Agent 的只读业务接口：
+在另一个终端执行基础用例：
 
 ```bash
 python scripts/e2e-runtime.py \
   --manager-url http://127.0.0.1:8080 \
   --agent-id e2e-agent-001 \
-  --runtime-id runtime-e2e-agent-001 \
-  --runtime-spec agent-runtime-v1 \
-  --param app_id=e2e-app-001 \
-  --param app_name=e2e-app \
-  --param tenant_id=e2e-tenant \
-  --param account=e2e-account \
-  --probe-url-template 'http://127.0.0.1:8090/agents/{agent_id}/runtimes/{runtime_id}/api/<read-only-endpoint>'
+  --runtime-spec agent-runtime-v1
 ```
 
-脚本会拒绝复用已有 Runtime，验证 `202 -> running`、Manager status/capacity 和可选业务
-请求；失败时只读取最多 100 行日志，最后停止本次创建的 Runtime。需要保留现场时显式加
-`--keep-runtime`，并由操作者之后按准确 ID 清理。
+- Agent 需要实例参数时，按挂载的 Runtime Spec 中声明的名称追加 `--param NAME=VALUE`，
+  每个参数写一次。上面的最小 Spec 可以直接使用无参数命令。
+- 需要验证业务路径时，追加 `--probe-url-template`。URL 需要指向可实际访问的只读接口，
+  可用 `{agent_id}` 和 `{runtime_id}` 填充实例身份。要求网关上下文的 Agent 应通过已配置的
+  网关访问。
+- 默认每次生成唯一 Runtime ID。可用 `--runtime-id` 指定固定 ID，Manager 会原子地拒绝
+  复用已有或正在创建的 Runtime。脚本只停止本次创建且 generation 仍匹配的实例，
+  可用 `--keep-runtime` 保留现场。
+
+脚本验证 `202 → running`、Manager 状态和容量。失败时最多读取 100 行 stderr。
 
 ### 联调结果
 

@@ -106,6 +106,7 @@ async def start_runtime(
     manager: RuntimeManagerDependency,
     payload: StartRuntimeRequest,
     response: Response,
+    create_only: Annotated[bool, Query()] = False,
 ) -> RuntimeStatus:
     try:
         runtime = await manager.accept_start(
@@ -114,6 +115,7 @@ async def start_runtime(
             payload.runtime_spec,
             runtime_parameters=payload.parameters,
             generation=payload.generation,
+            create_only=create_only,
         )
         if runtime.state != RuntimePhase.STARTING:
             response.status_code = status.HTTP_200_OK
@@ -186,9 +188,10 @@ async def stop_runtime(
     agent_id: str,
     runtime_id: str,
     manager: RuntimeManagerDependency,
+    expected_generation: Annotated[int | None, Query(ge=1)] = None,
 ) -> RuntimeStatus:
     try:
-        return await manager.stop(agent_id, runtime_id)
+        return await manager.stop(agent_id, runtime_id, expected_generation=expected_generation)
     except (RuntimeConflictError, RuntimeNotFoundError) as exc:
         raise translate_error(exc) from exc
 
