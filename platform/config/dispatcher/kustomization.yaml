@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: mboxplatform-system
+namePrefix: mboxplatform-
+
+resources:
+- namespace.yaml
+- service_account.yaml
+- configmap.yaml
+- deployment.yaml
+- service.yaml
+- pod_disruption_budget.yaml
+
+images:
+- name: dispatcher
+  newName: dispatcher
+  newTag: latest

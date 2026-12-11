@@ -1,0 +1,28 @@
+# Helm 独立部署且由 Chart 管理 etcd 时使用。
+# 从仓库根目录执行 make -C gateway deps，复制本文件后修改环境值。
+# 新装、旧 HTTP 环境升级和证书维护见 security/README.md。
+mboxSecurity:
+  mode: secure
+
+mboxPreparation:
+  context: kind-mbox-gateway
+  namespace: mboxgateway-system
+  release: mboxgw
+  # 默认按配置文件名在 security/.local/ 下为该环境保存凭据。
+  # credentials_dir: security/.local/gateway-site
+
+# 新环境须先创建这些 Secret，现有环境沿用原凭据。
+adminCredentials:
+  create: false
+  secretName: mboxgw-admin-credentials
+dispatcherCredentials:
+  create: false
+  secretName: mboxgw-dispatcher-credentials
+
+apisix:
+  etcd:
+    enabled: true
+    persistence:
+      enabled: true
+      # 空字符串使用集群默认 StorageClass；已有环境保留原配置。
+      storageClass: ""

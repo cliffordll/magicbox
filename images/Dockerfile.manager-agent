@@ -1,0 +1,33 @@
+ARG AGENT_BASE_IMAGE
+FROM ${AGENT_BASE_IMAGE}
+
+USER 0:0
+SHELL ["/bin/sh", "-c"]
+WORKDIR /opt/mbox/manager
+
+COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock README.md ./
+COPY src ./src
+
+ARG AGENT_BASE_IMAGE
+ARG AGENT_ENTRYPOINT
+ENV UV_PROJECT_ENVIRONMENT=/opt/mbox/venv
+RUN test -f "$AGENT_ENTRYPOINT" && test -x "$AGENT_ENTRYPOINT" \
+    && python -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version' \
+    && uv sync --frozen --no-dev --no-editable --python "$(command -v python)" \
+    && mkdir -p /var/lib/mboxmgr /etc/mboxmgr
+
+ENV PATH="/opt/mbox/venv/bin:${PATH}" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MBOX_MANAGER_HOST=0.0.0.0 \
+    MBOX_MANAGER_PORT=8080 \
+    MBOX_MANAGER_WORKSPACE=/var/lib/mboxmgr \
+    MBOX_MANAGER_RUNTIME_SPECS=/etc/mboxmgr/runtime-specs.json \
+    MBOX_MANAGER_AGENT_MOCK_ENABLED=false \
+    MBOX_MANAGER_ADMIN_UI_ENABLED=false
+
+LABEL manager.mbox.local/manager-runtime-contract="v1" \
+      manager.mbox.local/agent-base-image="${AGENT_BASE_IMAGE}"
+EXPOSE 8080
+ENTRYPOINT ["/opt/mbox/venv/bin/mboxmgr"]

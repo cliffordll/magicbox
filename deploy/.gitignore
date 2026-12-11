@@ -1,0 +1,4 @@
+/rendered/*
+!/rendered/.gitignore
+__pycache__/
+/dev/config/*.local.yaml

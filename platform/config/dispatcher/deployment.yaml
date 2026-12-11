@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dispatcher
+  labels:
+    app.kubernetes.io/name: mboxplatform
+    app.kubernetes.io/component: dispatcher
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mboxplatform
+      app.kubernetes.io/component: dispatcher
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mboxplatform
+        app.kubernetes.io/component: dispatcher
+    spec:
+      serviceAccountName: dispatcher
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: mboxplatform
+            app.kubernetes.io/component: dispatcher
+      containers:
+      - name: dispatcher
+        image: dispatcher:latest
+        imagePullPolicy: IfNotPresent
+        command:
+        - /mboxdisp
+        args:
+        - --listen-address=:8080
+        - --redis-address=$(MBOX_REDIS_ADDRESS)
+        - --route-provision-timeout=30s
+        - --route-provision-poll-interval=500ms
+        - --shutdown-timeout=25s
+        env:
+        - name: MBOX_REDIS_ADDRESS
+          valueFrom:
+            configMapKeyRef:
+              name: dispatcher-config
+              key: redis-address
+        - name: MBOX_REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: mboxplatform-dispatcher-redis
+              key: password
+              optional: true
+        ports:
+        - name: http
+          containerPort: 8080
+          protocol: TCP
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 20
+          timeoutSeconds: 2
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          initialDelaySeconds: 2
+          periodSeconds: 10
+          timeoutSeconds: 2
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL

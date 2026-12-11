@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mboxdisp-allow-mboxgw
+  namespace: mboxplatform-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mboxplatform
+      app.kubernetes.io/component: dispatcher
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mboxgateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: apisix
+              app.kubernetes.io/instance: mboxgw
+      ports:
+        - protocol: TCP
+          port: 8080

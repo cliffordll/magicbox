@@ -1,0 +1,289 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: agentruntimes.platform.mbox.local
+spec:
+  group: platform.mbox.local
+  names:
+    kind: AgentRuntime
+    listKind: AgentRuntimeList
+    plural: agentruntimes
+    singular: agentruntime
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.agentRef
+      name: Agent
+      type: string
+    - jsonPath: .spec.revisionRef
+      name: Revision
+      type: string
+    - jsonPath: .spec.allocationMode
+      name: Allocation
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.workerPodName
+      name: Worker
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentRuntime is the Schema for the agentruntimes API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of AgentRuntime
+            properties:
+              agentRef:
+                description: agentRef is the metadata.name of the owning Agent.
+                minLength: 1
+                type: string
+              allocationMode:
+                default: Pool
+                description: |-
+                  allocationMode controls whether Agent replicas or an exclusive route owns this Runtime.
+                  Route-owned Runtime objects do not count toward Agent revision replicas.
+                enum:
+                - Pool
+                - Route
+                type: string
+              desiredState:
+                default: Running
+                description: desiredState is the desired process state.
+                enum:
+                - Running
+                - Paused
+                - Stopped
+                type: string
+              placementPolicy:
+                default: PackByRevision
+                description: placementPolicy controls placement of this Runtime.
+                enum:
+                - PackByRevision
+                - Spread
+                type: string
+              revisionRef:
+                description: revisionRef is the metadata.name of the AgentRevision
+                  to run.
+                minLength: 1
+                type: string
+              workerPoolRef:
+                description: workerPoolRef is the metadata.name of the eligible WorkerPool.
+                minLength: 1
+                type: string
+              workerSelector:
+                description: workerSelector further restricts eligible Worker Pods.
+                properties:
+                  matchExpressions:
+                    description: matchExpressions is a list of label selector requirements.
+                      The requirements are ANDed.
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to.
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
+            required:
+            - agentRef
+            - desiredState
+            - placementPolicy
+            - revisionRef
+            - workerPoolRef
+            type: object
+          status:
+            description: status defines the observed state of AgentRuntime
+            properties:
+              acceptingRequests:
+                description: acceptingRequests reports whether Dispatcher may start
+                  another request on this Runtime.
+                type: boolean
+              activeRequests:
+                description: activeRequests is the number of business requests currently
+                  being proxied.
+                format: int64
+                type: integer
+              conditions:
+                description: |-
+                  conditions represent the current state of the AgentRuntime resource.
+                  Each condition has a unique type and reflects the status of a specific aspect of the resource.
+
+                  Standard condition types include:
+                  - "Available": the resource is fully functional
+                  - "Progressing": the resource is being created or updated
+                  - "Degraded": the resource failed to reach or maintain its desired state
+
+                  The status of each condition is one of True, False, or Unknown.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              dataEndpoint:
+                description: dataEndpoint is the Worker Nginx data endpoint for this
+                  Runtime.
+                type: string
+              drainStartedAt:
+                description: drainStartedAt records when this Runtime stopped accepting
+                  new requests.
+                format: date-time
+                type: string
+              lastError:
+                description: lastError is the last reconciliation error safe for status
+                  display.
+                type: string
+              managerEndpoint:
+                description: managerEndpoint is the Manager control endpoint for this
+                  Runtime.
+                type: string
+              observedGeneration:
+                description: observedGeneration is the most recent generation observed
+                  by the controller.
+                format: int64
+                type: integer
+              phase:
+                description: phase is the observed Runtime lifecycle phase.
+                enum:
+                - Pending
+                - Assigned
+                - Starting
+                - Running
+                - Draining
+                - Stopping
+                - Paused
+                - Stopped
+                - Deleting
+                - Failed
+                - Reassigning
+                type: string
+              workerPodIP:
+                description: workerPodIP is the observed Worker Pod IP.
+                type: string
+              workerPodName:
+                description: workerPodName is the observed Worker Pod name.
+                type: string
+              workerPodUID:
+                description: workerPodUID is the immutable identity of the observed
+                  Worker Pod instance.
+                type: string
+              workerPoolRef:
+                description: workerPoolRef is the observed WorkerPool binding.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

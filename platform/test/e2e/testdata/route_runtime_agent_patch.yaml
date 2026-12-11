@@ -1,0 +1,6 @@
+spec:
+  servingState: Online
+  revisions:
+  - revisionRef: rev-elastic-e2e
+    replicas: 1
+    trafficWeight: 100

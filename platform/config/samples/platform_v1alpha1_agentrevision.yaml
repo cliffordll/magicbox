@@ -1,0 +1,19 @@
+apiVersion: platform.mbox.local/v1alpha1
+kind: AgentRevision
+metadata:
+  labels:
+    app.kubernetes.io/name: mboxplatform
+    app.kubernetes.io/managed-by: kustomize
+  name: rev-example-v1
+spec:
+  agentRef: ag-example
+  version: 1.0.0
+  image: ghcr.io/example/mbox-agent:1.0.0
+  runtimeSpecRef: python-default
+  lifecycleState: Published
+  businessEndpoints:
+  - name: stream
+    platformPath: /agents/ag-example/api/stream
+    runtimePath: /api/stream
+    methods:
+    - POST

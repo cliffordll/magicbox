@@ -1,0 +1,135 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-dispatcher
+  namespace: mboxgateway-test
+spec:
+  replicas: 1
+  minReadySeconds: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: mock-dispatcher
+  template:
+    metadata:
+      labels:
+        app: mock-dispatcher
+    spec:
+      containers:
+        - name: mock-dispatcher
+          image: python:3.12-alpine
+          command: ["python3", "/app/server.py"]
+          env:
+            - name: MBOX_GATEWAY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mboxdisp-gateway-credentials
+                  key: token
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: "1"
+              memory: 128Mi
+          volumeMounts:
+            - name: source
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: source
+          configMap:
+            name: mock-dispatcher-source
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mboxgw-ha-probe
+  namespace: mboxgateway-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mboxgw-ha-probe
+  template:
+    metadata:
+      labels:
+        app: mboxgw-ha-probe
+    spec:
+      containers:
+        - name: probe
+          image: python:3.12-alpine
+          command: ["python3", "-c", "import time; time.sleep(86400)"]
+          readinessProbe:
+            exec:
+              command: ["python3", "-c", "print('ready')"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mboxgw-loadgen
+  namespace: mboxgateway-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mboxgw-loadgen
+  template:
+    metadata:
+      labels:
+        app: mboxgw-loadgen
+    spec:
+      containers:
+        - name: loadgen
+          image: python:3.12-alpine
+          command: ["python3", "-c", "import time; time.sleep(86400)"]
+          readinessProbe:
+            exec:
+              command: ["python3", "-c", "print('ready')"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: "2"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mboxdisp-gateway-credentials
+  namespace: mboxgateway-test
+type: Opaque
+stringData:
+  token: dev-only-mboxgw-dispatcher-token
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-dispatcher
+  namespace: mboxgateway-test
+spec:
+  selector:
+    app: mock-dispatcher
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

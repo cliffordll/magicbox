@@ -1,0 +1,18 @@
+apiVersion: platform.mbox.local/v1alpha1
+kind: WorkerPool
+metadata:
+  labels:
+    app.kubernetes.io/name: mboxplatform
+    app.kubernetes.io/managed-by: kustomize
+  name: wp-default
+spec:
+  managerImage: ghcr.io/example/mbox-manager:dev
+  nginxImage: nginx:1.27-alpine
+  minReplicas: 1
+  maxReplicas: 3
+  capacity:
+    maxRuntimesPerPod: 10
+    maxStreamsPerPod: 100
+  scaleDownPolicy:
+    minIdlePods: 1
+    idleTTLSeconds: 300

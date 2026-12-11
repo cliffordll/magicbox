@@ -1,0 +1,88 @@
+apiVersion: platform.mbox.local/v1alpha1
+kind: WorkerPool
+metadata:
+  name: wp-route-acceptance
+spec:
+  managerImage: mboxmgr:acceptance
+  nginxImage: mboxmgr-nginx:acceptance
+  minReplicas: 1
+  maxReplicas: 2
+  capacity:
+    maxRuntimesPerPod: 5
+    maxStreamsPerPod: 100
+  scaleDownPolicy:
+    minIdlePods: 0
+    idleTTLSeconds: 600
+  podTemplate:
+    spec:
+      containers:
+        - name: manager
+          image: mboxmgr:acceptance
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: false
+          env:
+            - name: MBOX_MANAGER_HOST
+              value: 0.0.0.0
+            - name: MBOX_MANAGER_PORT
+              value: '8080'
+            - name: MBOX_MANAGER_WORKSPACE
+              value: /var/lib/mboxmgr
+            - name: MBOX_MANAGER_RUNTIME_SPECS
+              value: /app/mock/runtime-specs.json
+            - name: MBOX_MANAGER_AGENT_MOCK_ENABLED
+              value: 'false'
+            - name: MBOX_MANAGER_ADMIN_UI_ENABLED
+              value: 'false'
+          volumeMounts:
+            - name: workspace
+              mountPath: /var/lib/mboxmgr
+        - name: nginx
+          image: mboxmgr-nginx:acceptance
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: false
+          env:
+            - name: MBOX_MANAGER_NGINX_PORT
+              value: '8090'
+            - name: MBOX_MANAGER_UPSTREAM
+              value: http://127.0.0.1:8080
+            - name: MBOX_MANAGER_WORKSPACE
+              value: /var/lib/mboxmgr
+          volumeMounts:
+            - name: workspace
+              mountPath: /var/lib/mboxmgr
+      volumes:
+        - name: workspace
+          emptyDir: {}
+---
+apiVersion: platform.mbox.local/v1alpha1
+kind: AgentRevision
+metadata:
+  name: rev-agent-route-acceptance-v1
+spec:
+  agentRef: ag-route-acceptance
+  version: 1.0.0
+  image: mock/agent:acceptance
+  runtimeSpecRef: agent-mock-v1
+  lifecycleState: Published
+  businessEndpoints:
+    - name: stream
+      platformPath: /agents/ag-route-acceptance/api/stream
+      runtimePath: /api/stream
+      methods: [POST]
+---
+apiVersion: platform.mbox.local/v1alpha1
+kind: Agent
+metadata:
+  name: ag-route-acceptance
+spec:
+  servingState: Offline
+  runtimeState: Stopped
+  runtimeAllocationMode: exclusive
+  placementPolicy: PackByRevision
+  workerPoolRef: wp-route-acceptance
+  revisions:
+    - revisionRef: rev-agent-route-acceptance-v1
+      replicas: 1
+      trafficWeight: 100

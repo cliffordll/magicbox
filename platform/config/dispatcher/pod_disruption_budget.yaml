@@ -1,0 +1,14 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dispatcher
+  labels:
+    app.kubernetes.io/name: mboxplatform
+    app.kubernetes.io/component: dispatcher
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mboxplatform
+      app.kubernetes.io/component: dispatcher

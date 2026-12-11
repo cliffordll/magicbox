@@ -1,0 +1,8 @@
+ARG RUNTIME_IMAGE=gcr.io/distroless/static:nonroot
+FROM ${RUNTIME_IMAGE}
+
+WORKDIR /
+COPY --chown=65532:65532 mboxdisp /mboxdisp
+USER 65532:65532
+
+ENTRYPOINT ["/mboxdisp"]

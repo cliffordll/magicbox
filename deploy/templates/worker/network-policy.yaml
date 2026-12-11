@@ -1,0 +1,30 @@
+apiVersion: crd.projectcalico.org/v1
+kind: NetworkPolicy
+metadata:
+  name: mbox-worker-private-egress
+  namespace: mbox-agent-runtime
+spec:
+  order: 12
+  selector: all()
+  types:
+    - Egress
+  egress:
+    - action: Allow
+      protocol: TCP
+      destination:
+        nets:
+[[ config.computed.allowed_service_cidrs_yaml ]]
+          - [[ config.cluster.networks.pod ]]
+    - action: Allow
+      protocol: UDP
+      destination:
+        nets:
+[[ config.computed.allowed_service_cidrs_yaml ]]
+          - [[ config.cluster.networks.pod ]]
+    - action: Allow
+      protocol: TCP
+      destination:
+        nets:
+          - 0.0.0.0/0
+        ports:
+          - 443

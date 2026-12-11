@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: controller-manager
+spec:
+  template:
+    spec:
+      containers:
+        - name: controller
+          env:
+            - name: ENABLE_WEBHOOKS
+              value: 'false'
+          args:
+            - --leader-elect
+            - --health-probe-bind-address=:8081
+            - --metrics-bind-address=:8080
+            - --metrics-secure=false
+            - --workload-namespace=mbox-acceptance
+            - --redis-address=redis.mboxplatform-system.svc.cluster.local:6379
+            - --trusted-worker-network-policy
+            - --control-plane-namespace=mboxplatform-system

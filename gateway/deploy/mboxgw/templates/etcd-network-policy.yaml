@@ -1,0 +1,37 @@
+{{- if .Values.apisix.etcd.enabled }}
+{{- if .Values.apisix.etcd.networkPolicy.enabled }}
+{{- fail "apisix.etcd.networkPolicy.enabled must be false: use the dedicated etcd ingress policy to avoid additive access" }}
+{{- end }}
+# Independent of the gateway policy toggle: bundled etcd always needs isolation.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-etcd-ingress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: etcd
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: apisix
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: 2379
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: etcd
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: 2379
+        - protocol: TCP
+          port: 2380
+{{- end }}

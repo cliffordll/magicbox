@@ -1,0 +1,4 @@
+apisix:
+  metrics:
+    serviceMonitor:
+      enabled: true

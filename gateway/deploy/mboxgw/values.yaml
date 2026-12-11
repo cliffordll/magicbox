@@ -1,0 +1,243 @@
+adminCredentials:
+  create: false
+  secretName: mboxgw-admin-credentials
+  admin: ""
+  viewer: ""
+
+dispatcherCredentials:
+  create: false
+  secretName: mboxgw-dispatcher-credentials
+  token: ""
+
+networkPolicy:
+  enabled: true
+  dispatcherNamespace: mboxplatform-system
+  dispatcherPodLabels:
+    app.kubernetes.io/name: mboxplatform
+    app.kubernetes.io/component: dispatcher
+  # Required when production externalEtcd endpoints are outside the cluster.
+  externalEtcdCIDRs: []
+
+apisix:
+  fullnameOverride: mboxgw
+  replicaCount: 2
+  timezone: Asia/Shanghai
+
+  # Chart 2.16.0 does not expose terminationGracePeriodSeconds. The repository
+  # post-renderer copies this value into the APISIX Pod spec.
+  podAnnotations:
+    gateway.mbox.local/termination-grace-period-seconds: "300"
+
+  extraEnvVars:
+    - name: MBOX_DISPATCHER_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: mboxgw-dispatcher-credentials
+          key: token
+    - name: MBOX_PUBLIC_PROTO
+      value: "http"
+    - name: MBOX_PUBLIC_HOST
+      value: "127.0.0.1"
+    - name: MBOX_PUBLIC_PORT
+      value: "30080"
+
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: apisix
+                app.kubernetes.io/instance: mboxgw
+            topologyKey: kubernetes.io/hostname
+
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: apisix
+          app.kubernetes.io/instance: mboxgw
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: apisix
+          app.kubernetes.io/instance: mboxgw
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+  service:
+    type: ClusterIP
+    # APISIX chart 2.16.0 renders this field unconditionally. Kubernetes
+    # rejects the chart default (Cluster) when the Service is ClusterIP.
+    externalTrafficPolicy: ''
+    http:
+      enabled: true
+      servicePort: 80
+      containerPort: 9080
+    stream:
+      enabled: false
+
+  ingress:
+    enabled: false
+
+  control:
+    enabled: false
+    service:
+      type: ClusterIP
+
+  metrics:
+    serviceMonitor:
+      enabled: false
+
+  apisix:
+    # Keep the runtime surface limited to plugins used by the gateway plan.
+    plugins:
+      - request-id
+      - opentelemetry
+      - prometheus
+      - proxy-buffering
+      - proxy-rewrite
+      - limit-req
+      - limit-count
+      - limit-conn
+
+    enableIPv6: false
+    enableHTTP2: true
+    enableServerTokens: false
+
+    router:
+      http: radixtree_uri_with_parameter
+
+    deployment:
+      mode: traditional
+      role: traditional
+      role_traditional:
+        config_provider: etcd
+
+    admin:
+      enabled: true
+      enable_admin_ui: false
+      type: ClusterIP
+      credentials:
+        secretName: mboxgw-admin-credentials
+      allow:
+        ipList:
+          - 127.0.0.0/24
+      ingress:
+        enabled: false
+
+    nginx:
+      workerRlimitNofile: "32768"
+      workerConnections: "16384"
+      workerProcesses: auto
+      workerShutdownTimeout: 240s
+      http:
+        clientHeaderTimeout: 30s
+        clientBodyTimeout: 60s
+        clientMaxBodySize: 10485760
+        sendTimeout: 60s
+        # Only loopback port-forward traffic may supply X-Real-IP by default.
+        # Production load balancer CIDRs must be added explicitly.
+        realIpHeader: X-Real-IP
+        realIpRecursive: "off"
+        realIpFrom:
+          - 127.0.0.1
+          - "unix:"
+        upstream:
+          keepalive: 320
+          keepaliveRequests: 10000
+          keepaliveTimeout: 60s
+
+      envs:
+        - MBOX_DISPATCHER_TOKEN
+        - MBOX_PUBLIC_PROTO
+        - MBOX_PUBLIC_HOST
+        - MBOX_PUBLIC_PORT
+
+      configurationSnippet:
+        httpStart: |
+          map $uri $mbox_route_id {
+            default "";
+            ~^/agents/[^/]+/.+ "mbox-agent-business";
+          }
+          client_header_buffer_size 8k;
+          large_client_header_buffers 4 16k;
+          proxy_buffer_size 16k;
+          proxy_buffers 8 16k;
+          proxy_busy_buffers_size 32k;
+        httpSrv: |
+          # Management paths must never reach broad business routes.
+          location = /internal { return 404; }
+          location ^~ /internal/ { return 404; }
+          location = /v1/agents { return 404; }
+          location ^~ /v1/agents/ { return 404; }
+          set_by_lua_block $mbox_dispatcher_token {
+            return os.getenv("MBOX_DISPATCHER_TOKEN") or ""
+          }
+          set_by_lua_block $mbox_public_proto {
+            return os.getenv("MBOX_PUBLIC_PROTO") or ""
+          }
+          set_by_lua_block $mbox_public_host {
+            return os.getenv("MBOX_PUBLIC_HOST") or ""
+          }
+          set_by_lua_block $mbox_public_port {
+            return os.getenv("MBOX_PUBLIC_PORT") or ""
+          }
+
+      logs:
+        enableAccessLog: true
+        accessLog: /dev/stdout
+        accessLogFormatEscape: json
+        accessLogFormat: >-
+          {"time":"$time_iso8601","client_ip":"$remote_addr","request_id":"$apisix_request_id","trace_id":"$opentelemetry_trace_id","method":"$request_method","route_id":"$mbox_route_id","uri":"$uri","status":$status,"bytes_sent":$body_bytes_sent,"request_time":$request_time,"upstream_status":"$upstream_status","upstream_response_time":"$upstream_response_time","response_completion":"$request_completion"}
+        errorLog: /dev/stderr
+        errorLogLevel: error
+
+    prometheus:
+      enabled: true
+      path: /apisix/prometheus/metrics
+      metricPrefix: mboxgw_
+
+    pluginAttrs:
+      prometheus:
+        metrics:
+          http_status:
+            extra_labels:
+              - completion: $request_completion
+
+  etcd:
+    enabled: true
+    # Authentication bootstrap and member migration are handled by security tooling.
+    preUpgradeJob:
+      enabled: false
+    # Use our etcd ingress policy; a permissive dependency policy would be additive.
+    networkPolicy:
+      enabled: false
+    replicaCount: 3
+    auth:
+      rbac:
+        create: false
+
+  ingress-controller:
+    enabled: false

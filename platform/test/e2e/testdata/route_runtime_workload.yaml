@@ -1,0 +1,15 @@
+apiVersion: platform.mbox.local/v1alpha1
+kind: AgentRevision
+metadata:
+  name: rev-elastic-e2e
+spec:
+  agentRef: ag-elastic-e2e
+  version: 1.0.0
+  image: mock/agent:e2e
+  runtimeSpecRef: mock-v1
+  lifecycleState: Published
+  businessEndpoints:
+  - name: stream
+    platformPath: /agents/ag-elastic-e2e/api/stream
+    runtimePath: /api/stream
+    methods: [POST]

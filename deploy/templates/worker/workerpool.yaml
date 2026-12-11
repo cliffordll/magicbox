@@ -1,0 +1,151 @@
+apiVersion: platform.mbox.local/v1alpha1
+kind: WorkerPool
+metadata:
+  name: wp-agent-runtime
+spec:
+  managerImage: [[ config.images.manager ]]
+  nginxImage: [[ config.images.nginx ]]
+  minReplicas: [[ config.ha.worker_min_replicas ]]
+  maxReplicas: [[ config.computed.worker_max_replicas ]]
+  capacity:
+    maxRuntimesPerPod: [[ config.worker.capacity.max_runtimes_per_pod ]]
+    maxStreamsPerPod: [[ config.worker.capacity.max_streams_per_pod ]]
+  scaleUpPolicy:
+    thresholdPercent: [[ config.worker.scale_up.threshold_percent ]]
+    placementTargetPercent: [[ config.worker.scale_up.placement_target_percent ]]
+  scaleDownPolicy:
+    minIdlePods: [[ config.worker.scale_down.min_idle_pods ]]
+    idleTTLSeconds: [[ config.worker.scale_down.idle_ttl_seconds ]]
+  podTemplate:
+    spec:
+      hostNetwork: false
+      dnsPolicy: ClusterFirst
+      terminationGracePeriodSeconds: [[ config.worker.pod.termination_grace_period_seconds ]]
+      nodeSelector:
+        [[ config.cluster.node_labels.worker ]]: "true"
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    platform.mbox.local/worker-pool: wp-agent-runtime
+                topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              platform.mbox.local/worker-pool: wp-agent-runtime
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: manager
+          image: [[ config.images.manager ]]
+          imagePullPolicy: Always
+          securityContext:
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: [[ config.worker.manager.resources.cpu_request ]]
+              memory: [[ config.worker.manager.resources.memory_request ]]
+            limits:
+              cpu: [[ config.worker.manager.resources.cpu_limit ]]
+              memory: [[ config.worker.manager.resources.memory_limit ]]
+          env:
+            - name: MBOX_MANAGER_HOST
+              value: 0.0.0.0
+            - name: MBOX_MANAGER_PORT
+              value: "8080"
+            - name: MBOX_MANAGER_WORKSPACE
+              value: "[[ config.worker.manager.workspace ]]"
+            - name: MBOX_MANAGER_RUNTIME_SPECS
+              value: /etc/mboxmgr/runtime-specs.json
+            - name: MBOX_MANAGER_RUNTIME_SPEC_REVISION
+              value: "[[ config.worker.manager.runtime_spec_revision ]]"
+            - name: MBOX_MANAGER_IMAGE_REVISION
+              value: "[[ config.rollout_revisions.worker_pod ]]"
+            - name: MBOX_MANAGER_AGENT_START_TIMEOUT_SECONDS
+              value: "[[ config.worker.manager.agent_start_timeout_seconds ]]"
+            - name: MBOX_MANAGER_MAX_CONCURRENT_STARTS
+              value: "[[ config.worker.manager.max_concurrent_starts ]]"
+            - name: MBOX_MANAGER_MAX_ACTIVE_RUNTIMES
+              value: "[[ config.worker.capacity.max_runtimes_per_pod ]]"
+            - name: MBOX_MANAGER_MAX_ACTIVE_RUNTIMES_PER_AGENT
+              value: "[[ config.worker.capacity.max_runtimes_per_pod ]]"
+            - name: MBOX_MANAGER_ENABLE_FAULT_INJECTION
+              value: "[[ config.worker.manager.fault_injection_enabled ]]"
+          volumeMounts:
+            - name: workspace
+              mountPath: "[[ config.worker.manager.workspace ]]"
+            - name: runtime-specs
+              mountPath: /etc/mboxmgr
+              readOnly: true
+            - name: skills
+              mountPath: /mnt/skills
+            - name: kube-api-access
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+        - name: nginx
+          image: [[ config.images.nginx ]]
+          imagePullPolicy: Always
+          securityContext:
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: [[ config.worker.nginx.resources.cpu_request ]]
+              memory: [[ config.worker.nginx.resources.memory_request ]]
+            limits:
+              cpu: [[ config.worker.nginx.resources.cpu_limit ]]
+              memory: [[ config.worker.nginx.resources.memory_limit ]]
+          env:
+            - name: MBOX_MANAGER_NGINX_PORT
+              value: "8090"
+            - name: MBOX_MANAGER_CLIENT_MAX_BODY_SIZE
+              value: "[[ config.upload.nginx_client_max_body_size ]]"
+            - name: MBOX_MANAGER_UPSTREAM
+              value: http://127.0.0.1:8080
+            - name: MBOX_MANAGER_IDAM_UPSTREAM
+              value: "[[ config.worker.nginx.idam_upstream ]]"
+            - name: MBOX_MANAGER_WORKSPACE
+              value: "[[ config.worker.manager.workspace ]]"
+          volumeMounts:
+            - name: workspace
+              mountPath: "[[ config.worker.manager.workspace ]]"
+      volumes:
+        - name: workspace
+          emptyDir:
+            sizeLimit: [[ config.worker.pod.workspace_size ]]
+        - name: runtime-specs
+          configMap:
+            name: mboxmgr-runtime-specs
+        - name: skills
+          emptyDir: {}
+        - name: kube-api-access
+          projected:
+            defaultMode: 420
+            sources:
+              - serviceAccountToken:
+                  expirationSeconds: 3600
+                  path: token
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: metadata.namespace

@@ -1,0 +1,164 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mboxplatform-lifecycle-admin
+  namespace: [[ config.cluster.namespaces.platform ]]
+type: Opaque
+stringData:
+  token: [[ config.secrets.inner_token ]]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mboxplatform-controller-manager
+  namespace: [[ config.cluster.namespaces.platform ]]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mboxplatform-controller-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mboxplatform-manager-role
+subjects:
+  - kind: ServiceAccount
+    name: mboxplatform-controller-manager
+    namespace: [[ config.cluster.namespaces.platform ]]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mboxplatform-controller-manager-leader-election
+  namespace: [[ config.cluster.namespaces.platform ]]
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mboxplatform-leader-election-role
+subjects:
+  - kind: ServiceAccount
+    name: mboxplatform-controller-manager
+    namespace: [[ config.cluster.namespaces.platform ]]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mboxplatform-controller-manager
+  namespace: [[ config.cluster.namespaces.platform ]]
+  labels:
+    app.kubernetes.io/name: mboxplatform
+    control-plane: controller-manager
+spec:
+  replicas: [[ config.ha.controller_replicas ]]
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mboxplatform
+      control-plane: controller-manager
+  template:
+    metadata:
+      annotations:
+        deploy.mbox.local/rollout-revision: "[[ config.rollout_revisions.controller ]]"
+      labels:
+        app.kubernetes.io/name: mboxplatform
+        control-plane: controller-manager
+    spec:
+      serviceAccountName: mboxplatform-controller-manager
+      dnsPolicy: ClusterFirst
+      nodeSelector:
+        [[ config.cluster.node_labels.platform ]]: "true"
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: mboxplatform
+                  control-plane: controller-manager
+              topologyKey: kubernetes.io/hostname
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: controller
+          image: [[ config.images.controller ]]
+          imagePullPolicy: Always
+          command: [/mboxctrl]
+          args:
+            - --leader-elect
+            - --health-probe-bind-address=:18081
+            - --metrics-bind-address=:18080
+            - --metrics-secure=false
+            - --workload-namespace=[[ config.cluster.namespaces.worker ]]
+            - --redis-address=[[ config.services.platform_redis ]]
+            - --lifecycle-admin-bind-address=:18082
+          env:
+            - name: MBOX_LIFECYCLE_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mboxplatform-lifecycle-admin
+                  key: token
+            - name: ENABLE_WEBHOOKS
+              value: "false"
+          ports:
+            - name: health
+              containerPort: 18081
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 18081
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 18081
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      terminationGracePeriodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mboxplatform-lifecycle
+  namespace: [[ config.cluster.namespaces.platform ]]
+spec:
+  selector:
+    app.kubernetes.io/name: mboxplatform
+    control-plane: controller-manager
+  ports:
+    - name: lifecycle
+      port: 18082
+      targetPort: 18082
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mboxplatform-controller-manager
+  namespace: [[ config.cluster.namespaces.platform ]]
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mboxplatform
+      control-plane: controller-manager

@@ -1,0 +1,61 @@
+apisix:
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: apisix
+              app.kubernetes.io/instance: mboxgw
+          topologyKey: kubernetes.io/hostname
+      preferredDuringSchedulingIgnoredDuringExecution: []
+
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: apisix
+          app.kubernetes.io/instance: mboxgw
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: apisix
+          app.kubernetes.io/instance: mboxgw
+
+  ingress:
+    enabled: true
+    className: nginx
+    hosts:
+      - host: gateway.example.com
+        paths:
+          - /
+    tls:
+      - secretName: mboxgw-public-tls
+        hosts:
+          - gateway.example.com
+
+  apisix:
+    ssl:
+      enabled: true
+      existingCASecret: mboxgw-etcd-ca
+      certCAFilename: ca.crt
+      sslProtocols: "TLSv1.2 TLSv1.3"
+      sslSessionTickets: false
+
+  externalEtcd:
+    host:
+      - https://etcd.example.com:2379
+    user: root
+    existingSecret: mboxgw-etcd-credentials
+    secretPasswordKey: etcd-root-password
+
+  etcd:
+    enabled: false
+
+networkPolicy:
+  # Replace this documentation-only address with the external etcd endpoint CIDR(s).
+  externalEtcdCIDRs:
+    - 192.0.2.10/32

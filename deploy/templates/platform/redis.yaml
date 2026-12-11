@@ -1,0 +1,168 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mbox-redis-pv
+  labels:
+    app.kubernetes.io/name: mbox-redis
+    app.kubernetes.io/component: registry
+spec:
+  storageClassName: ""
+  persistentVolumeReclaimPolicy: Retain
+  capacity:
+    storage: [[ config.redis.storage_size ]]
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: [[ config.redis.host_path ]]
+    type: Directory
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: data-mbox-redis-0
+    namespace: [[ config.cluster.namespaces.platform ]]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mbox-redis-config
+  namespace: [[ config.cluster.namespaces.platform ]]
+data:
+  redis.conf: |
+    bind 0.0.0.0
+    protected-mode no
+    port 6379
+    dir /data
+    appendonly yes
+    appendfsync everysec
+    maxmemory [[ config.redis.maxmemory ]]
+    maxmemory-policy noeviction
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mbox-redis-headless
+  namespace: [[ config.cluster.namespaces.platform ]]
+  labels:
+    app.kubernetes.io/name: mbox-redis
+    app.kubernetes.io/component: registry
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: mbox-redis
+    app.kubernetes.io/component: registry
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mbox-redis
+  namespace: [[ config.cluster.namespaces.platform ]]
+  labels:
+    app.kubernetes.io/name: mbox-redis
+    app.kubernetes.io/component: registry
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mbox-redis
+    app.kubernetes.io/component: registry
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mbox-redis
+  namespace: [[ config.cluster.namespaces.platform ]]
+  labels:
+    app.kubernetes.io/name: mbox-redis
+    app.kubernetes.io/component: registry
+spec:
+  replicas: 1
+  serviceName: mbox-redis-headless
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mbox-redis
+      app.kubernetes.io/component: registry
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mbox-redis
+        app.kubernetes.io/component: registry
+    spec:
+      nodeSelector:
+        [[ config.cluster.node_labels.platform ]]: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: redis
+          image: [[ config.images.redis ]]
+          imagePullPolicy: IfNotPresent
+          command: [redis-server]
+          args: [/etc/mbox-redis/redis.conf]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -ec
+                - exec redis-cli ping
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -ec
+                - exec redis-cli ping
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: [[ config.redis.memory_limit ]]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/mbox-redis
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: config
+          configMap:
+            name: mbox-redis-config
+            items:
+              - key: redis.conf
+                path: redis.conf
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: [[ config.redis.storage_class | json ]]
+        resources:
+          requests:
+            storage: [[ config.redis.storage_size ]]

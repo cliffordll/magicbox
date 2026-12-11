@@ -1,0 +1,19 @@
+# Keep the complete Go package tree in the build context. An ignore-all rule
+# followed by file exceptions is fragile because Docker does not traverse an
+# excluded directory to discover re-included files below it.
+.git
+.github
+.devcontainer
+bin
+cover.out
+config
+docs
+hack
+test
+**/*_test.go
+.golangci.yml
+.custom-gcl.yml
+AGENTS.md
+Makefile
+PROJECT
+README.md

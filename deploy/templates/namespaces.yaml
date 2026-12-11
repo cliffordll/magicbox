@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: [[ config.cluster.namespaces.platform ]]
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: [[ config.cluster.namespaces.worker ]]
+  labels:
+    app.kubernetes.io/name: [[ config.cluster.namespaces.worker ]]
+    app.kubernetes.io/managed-by: kustomize
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: [[ config.cluster.namespaces.gateway ]]
+
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: [[ config.cluster.namespaces.ui ]]

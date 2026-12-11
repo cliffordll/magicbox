@@ -1,0 +1,20 @@
+{
+  "sourceIp": {
+    "requestsPerSecond": 100,
+    "burst": 100,
+    "connections": 20,
+    "connectionBurst": 0
+  },
+  "agent": {
+    "requests": 600,
+    "windowSeconds": 60,
+    "connections": 100,
+    "connectionBurst": 0
+  },
+  "gateway": {
+    "requests": 5000,
+    "windowSeconds": 60,
+    "connections": 500,
+    "connectionBurst": 0
+  }
+}

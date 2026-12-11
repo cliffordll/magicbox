@@ -1,0 +1,6 @@
+dependencies:
+- name: apisix
+  repository: https://apache.github.io/apisix-helm-chart
+  version: 2.16.0
+digest: sha256:772426485a840e2521d20b46d4ed22a3500d9991f3a76506c9b4860471828003
+generated: "2026-07-10T01:54:30.913451192-07:00"

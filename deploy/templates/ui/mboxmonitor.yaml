@@ -1,0 +1,187 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mboxmonitor-lifecycle-credentials
+  namespace: [[ config.cluster.namespaces.ui ]]
+type: Opaque
+stringData:
+  token: [[ config.secrets.inner_token | json ]]
+  viewer: [[ config.secrets.monitor_viewer_password | json ]]
+  operator: [[ config.secrets.monitor_operator_password | json ]]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mboxmonitor-management-ingress
+  namespace: [[ config.cluster.namespaces.ui ]]
+spec:
+  podSelector:
+    matchLabels:
+      app: mboxmonitor
+  policyTypes: [Ingress]
+  ingress: []
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mboxmonitor
+  namespace: [[ config.cluster.namespaces.ui ]]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mboxmonitor
+rules:
+  - apiGroups: ["platform.mbox.local"]
+    resources: ["agents", "agentrevisions", "agentruntimes", "workerpools"]
+    verbs: ["get", "list", "watch", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/proxy"]
+    verbs: ["get", "create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mboxmonitor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mboxmonitor
+subjects:
+  - kind: ServiceAccount
+    name: mboxmonitor
+    namespace: [[ config.cluster.namespaces.ui ]]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mboxmonitor
+  namespace: [[ config.cluster.namespaces.ui ]]
+spec:
+  type: [[ config.access.ui_service_type ]]
+  selector:
+    app: mboxmonitor
+  ports:
+    - name: http
+      port: 8070
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mboxmonitor
+  namespace: [[ config.cluster.namespaces.ui ]]
+spec:
+  replicas: [[ config.ha.ui_replicas ]]
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: mboxmonitor
+  template:
+    metadata:
+      annotations:
+        deploy.mbox.local/rollout-revision: "[[ config.rollout_revisions.ui ]]"
+      labels:
+        app: mboxmonitor
+    spec:
+      serviceAccountName: mboxmonitor
+      dnsPolicy: ClusterFirst
+      nodeSelector:
+        [[ config.cluster.node_labels.platform ]]: "true"
+      initContainers:
+        - name: prepare-data
+          image: [[ config.images.ui ]]
+          imagePullPolicy: Always
+          command: ["sh", "-c", "chown -R 10001:10001 /app/data"]
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: mboxmonitor
+          image: [[ config.images.ui ]]
+          imagePullPolicy: Always
+          env:
+            - name: MBOX_MONITOR_HOST
+              value: "0.0.0.0"
+            - name: MBOX_MONITOR_PORT
+              value: "8070"
+            - name: MBOX_MONITOR_KUBERNETES_IN_CLUSTER
+              value: "true"
+            - name: MBOX_MONITOR_WORKER_NAMESPACE
+              value: [[ config.cluster.namespaces.worker ]]
+            - name: MBOX_MONITOR_PLATFORM_NAMESPACE
+              value: [[ config.cluster.namespaces.platform ]]
+            - name: MBOX_MONITOR_GATEWAY_NAMESPACE
+              value: [[ config.cluster.namespaces.gateway ]]
+            - name: MBOX_MONITOR_DEFAULT_GATEWAY_URL
+              value: http://mboxgw-gateway.[[ config.cluster.namespaces.gateway ]].svc.cluster.local:9080
+            - name: MBOX_MONITOR_PLATFORM_LIFECYCLE_URL
+              value: http://mboxplatform-lifecycle.[[ config.cluster.namespaces.platform ]].svc.cluster.local:18082
+            - name: MBOX_MONITOR_PLATFORM_LIFECYCLE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mboxmonitor-lifecycle-credentials
+                  key: token
+            - name: MBOX_MONITOR_RUNTIME_UI_BASE_URL
+              value: [[ config.access.gateway_public_scheme ]]://[[ config.access.gateway_public_host ]]:[[ config.access.gateway_public_port ]]
+            - name: MBOX_MONITOR_DEFAULT_AGENT_ID
+              value: [[ config.ui.default_agent_id ]]
+            - name: MBOX_MONITOR_VIEWER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mboxmonitor-lifecycle-credentials
+                  key: viewer
+            - name: MBOX_MONITOR_OPERATOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mboxmonitor-lifecycle-credentials
+                  key: operator
+            - name: MBOX_MONITOR_CLUSTER_WRITE_ENABLED
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 8070
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8070/api/healthz', timeout=2)"
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8070/api/healthz', timeout=2)"
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: data
+          hostPath:
+            path: [[ config.ui.host_path ]]
+            type: Directory

@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MagicBox 控制台</title>
+    <link rel="stylesheet" href="/assets/styles.css?v=1">
+  </head>
+  <body>
+    <nav class="page-tabs" aria-label="控制台页面">
+      <button type="button" class="page-tab active" data-page-target="overview" aria-selected="true">总览</button>
+      <button type="button" class="page-tab" data-page-target="gateway" aria-selected="false">Gateway</button>
+      <button type="button" class="page-tab" data-page-target="platform" aria-selected="false">Platform</button>
+      <button type="button" class="page-tab" data-page-target="managers" aria-selected="false">Manager</button>
+      <button type="button" class="page-tab" data-page-target="workerpools" aria-selected="false">WorkerPool</button>
+      <button type="button" class="page-tab" data-page-target="agents" aria-selected="false">Agent</button>
+      <button type="button" class="page-tab" data-page-target="resources" aria-selected="false">资源管理</button>
+      <button type="button" class="page-tab" data-page-target="versions" aria-selected="false">智能体版本</button>
+      <button type="button" class="page-tab" data-page-target="tasks" aria-selected="false">压测任务</button>
+      <button type="button" class="page-tab" data-page-target="detail" aria-selected="false">运行详情</button>
+      <a class="page-tab" href="/?operator=1">操作员登录</a>
+      <div class="health"><span class="health-dot"></span><span id="healthText">连接中</span></div>
+    </nav>
+
+    <main>
+      <section class="panel" data-page="overview">
+        <div class="panel-heading"><h2>MagicBox 综合管理台</h2></div>
+        <div class="overview-grid">
+          <article class="component-card"><h3>Gateway</h3><p id="overviewGateway" aria-live="polite">读取中</p></article>
+          <article class="component-card"><h3>Platform</h3><p id="overviewPlatform" aria-live="polite">读取中</p></article>
+          <article class="component-card"><h3>Manager</h3><p id="overviewManagers" aria-live="polite">读取中</p></article>
+        </div>
+      </section>
+      <section class="panel" data-page="gateway" hidden>
+        <div class="panel-heading"><h2>Gateway</h2></div>
+        <p id="gatewayStatus" aria-live="polite"></p>
+        <p id="gatewayMetricsStatus" aria-live="polite"></p>
+        <div id="gatewayMetrics" class="overview-grid"></div>
+      </section>
+      <section class="panel" data-page="managers" hidden>
+        <div class="panel-heading"><h2>Manager</h2></div>
+        <p id="managerStatus" aria-live="polite"></p>
+        <div id="managerWorkers" class="overview-grid"></div>
+      </section>
+      <section class="panel" data-page="versions" hidden>
+        <div class="panel-heading">
+          <div><h2>智能体版本</h2></div>
+          <div class="panel-heading-actions">
+            <p>集中查看全部智能体，并在版本详情中完成发布、流量和无状态副本配置。</p>
+            <button id="addAgentButton" class="primary" type="button">添加智能体</button>
+          </div>
+        </div>
+        <div class="version-management-view">
+          <div class="version-workspace">
+            <aside class="version-agent-browser" aria-label="所有智能体">
+              <div class="version-agent-browser-heading">
+                <div><h3>所有智能体</h3><span id="versionAgentCount">0 个</span></div>
+                <input id="versionAgentSearch" type="search" placeholder="搜索名称、Slug 或 ID" autocomplete="off">
+              </div>
+              <div id="versionAgentList" class="version-agent-list">
+                <p class="empty">等待集群数据</p>
+              </div>
+            </aside>
+            <div class="version-detail-panel">
+              <div class="version-management-toolbar">
+                <p id="versionManagementSummary" class="run-status">选择智能体后查看版本</p>
+                <div class="version-management-actions">
+                  <button id="editVersionTrafficButton" class="secondary" type="button" disabled>调整灰度</button>
+                  <button id="addAgentVersionButton" class="primary" type="button">添加版本</button>
+                </div>
+              </div>
+              <p id="versionTrafficProgress" class="run-status" aria-live="polite"></p>
+              <div id="versionReadView" class="table-wrap version-table-wrap">
+                <table>
+                  <thead><tr><th>版本</th><th>模式</th><th>Revision ID</th><th>Runtime Spec</th><th>镜像</th><th>发布状态</th><th>流量</th><th>副本（期望/实际/可用）</th></tr></thead>
+                  <tbody id="versionRows"><tr><td colspan="8" class="empty">请选择智能体</td></tr></tbody>
+                </table>
+              </div>
+              <div id="versionTrafficEditor" class="version-traffic-editor" hidden>
+                <div class="version-traffic-heading">
+                  <div><h3>切换流量</h3><p id="trafficStatus" class="run-status">提交目标配置，MagicBox 自动预热、切流并处理旧 Runtime</p></div>
+                  <div class="version-management-actions">
+                    <button id="cancelTrafficButton" class="secondary" type="button">取消</button>
+                    <button class="primary" type="button" id="saveTrafficButton" disabled>保存灰度配置</button>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>上线</th><th>版本</th><th>Revision ID</th><th>状态</th><th>当前 Runtime</th><th>流量（%）</th><th>Runtime 副本目标</th><th>零流量处理</th></tr></thead>
+                    <tbody id="trafficRows"><tr><td colspan="8" class="empty">请选择智能体</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <dialog id="versionPublishDialog" class="resource-dialog version-publish-dialog">
+          <form id="publishAgentForm" class="version-publish-grid">
+            <div class="version-view-heading">
+              <div><h3 id="versionPublishDialogTitle">添加智能体</h3><p id="versionPublishDialogDescription">创建智能体并发布首个版本。</p></div>
+              <button id="cancelPublishVersionButton" class="secondary small" type="button">取消</button>
+            </div>
+          <label>智能体 ID
+            <input id="publishAgentId" minlength="32" maxlength="32" pattern="[a-z0-9]{32}" placeholder="32 位小写字母或数字" autocomplete="off" required>
+          </label>
+          <label>智能体名称
+            <input id="publishAgentName" maxlength="128" placeholder="例如：售后客服智能体" autocomplete="off" required>
+          </label>
+          <label>智能体 Slug
+            <input id="publishAgentSlug" minlength="3" maxlength="63" pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*" placeholder="例如：customer-service" autocomplete="off" required>
+          </label>
+          <label>版本
+            <input id="publishVersion" value="V1" pattern="V[1-9][0-9]*" required>
+          </label>
+          <label>Revision ID
+            <input id="publishRevisionId" placeholder="发布后自动生成" readonly>
+          </label>
+          <label>Runtime Spec
+            <select id="publishRuntimeSpec" required><option value="">等待集群数据</option></select>
+          </label>
+          <label>镜像
+            <input id="publishImage" placeholder="registry.example.com/agent:tag" required>
+          </label>
+          <label>WorkerPool
+            <select id="publishWorkerPool" required><option value="">等待集群数据</option></select>
+          </label>
+          <label>运行模式
+            <select id="publishRuntimeAllocationMode" required>
+              <option value="shared" selected>无状态（共享，默认）</option>
+              <option value="exclusive">有状态（独占）</option>
+            </select>
+          </label>
+          <label class="publish-wide-field">Runtime parameters（JSON）
+            <textarea id="publishParameters" rows="2" placeholder='{"app_model_config_id":"..."}'></textarea>
+          </label>
+          <label>ConfigMap 名称（可选）
+            <input id="publishConfigRef" placeholder="例如 agent-demo-config" autocomplete="off">
+          </label>
+          <label>Secret 名称（可选，逗号分隔）
+            <input id="publishSecretRefs" placeholder="例如 agent-demo-secrets" autocomplete="off">
+          </label>
+          <div class="publish-agent-action">
+            <span id="publishAgentStatus" class="run-status">尚未发布</span>
+            <button class="primary" type="submit" id="publishAgentButton" disabled>发布新版本</button>
+          </div>
+          </form>
+        </dialog>
+      </section>
+
+      <section class="panel setup-panel" data-page="tasks" hidden>
+        <div class="panel-heading">
+          <div><p class="section-no">01</p><h2>新建 Route 压测</h2></div>
+          <p>创建新 Route 并动态分配 Runtime；指定 Runtime 压测请从平台监控中勾选。</p>
+        </div>
+        <form id="loadForm" class="config-grid">
+          <label class="wide">Gateway 地址
+            <input id="gatewayUrl" type="url" value="http://127.0.0.1:9080" required readonly>
+          </label>
+          <label>Agent ID
+            <select id="agentId" required><option value="ag-mock-acceptance">ag-mock-acceptance</option></select>
+          </label>
+          <label>业务路径
+            <input id="businessPath" value="/api/stream" required>
+          </label>
+          <label>版本
+            <input id="revisionRef" value="等待集群数据" readonly>
+          </label>
+          <label>Runtime Spec
+            <input id="runtimeSpecRef" value="等待集群数据" readonly>
+          </label>
+          <label>WorkerPool
+            <input id="agentWorkerPool" value="等待集群数据" readonly>
+          </label>
+          <label>启动命令
+            <input id="runtimeCommand" value="等待集群数据" readonly>
+          </label>
+          <label>新 Route 数（本次创建数量）
+            <input id="routeCount" type="number" min="1" max="500" value="3" required>
+          </label>
+          <label>每 Route 请求数（单个 Route 的请求次数）
+            <input id="requestsPerRoute" type="number" min="1" max="100" value="2" required>
+          </label>
+          <label>并发数（同时执行的最大请求数，非 Runtime 数）
+            <input id="concurrency" type="number" min="1" max="100" value="3" required>
+          </label>
+          <label>请求超时（秒）
+            <input id="requestTimeout" type="number" min="1" max="600" value="30" required>
+          </label>
+          <label>持续时间（秒，可选）
+            <input id="durationSeconds" type="number" min="1" max="60" placeholder="留空则按请求数">
+          </label>
+          <label>目标 RPS（可选）
+            <input id="targetRps" type="number" min="0.1" max="50" step="0.1" placeholder="与持续时间同时填写">
+          </label>
+          <label class="wide">对话测试消息（发送给 Agent 的输入内容）
+            <input id="message" value="mboxmonitor strict route test" required>
+          </label>
+          <div class="actions full">
+            <span id="runStatus" class="run-status">尚未开始</span>
+            <div class="action-buttons">
+              <button class="primary" type="submit" id="startButton">创建共享压测任务</button>
+              <button class="secondary" type="button" id="stopButton" disabled>停止</button>
+              <button class="secondary" type="button" id="exportButton" disabled>导出 CSV</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" data-page="tasks" hidden>
+        <div class="panel-heading">
+          <div><p class="section-no">02</p><h2>实时任务</h2></div>
+          <div class="panel-heading-actions">
+            <p>运行中仍可追加新任务；点击任务行切换下方详情。</p>
+            <button class="danger tiny" type="button" id="deleteAllRunsButton" disabled>删除所有</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>任务</th><th>Agent</th><th>状态</th><th>请求进度</th><th>吞吐量</th><th>创建时间</th><th>操作</th></tr></thead>
+            <tbody id="runRows"><tr><td colspan="7" class="empty">暂无任务</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="metric-grid" data-page="detail" aria-label="压测指标" hidden>
+        <article class="metric verdict"><span>验收结论</span><strong id="verificationState">等待</strong><small id="verificationDetail">尚未执行</small></article>
+        <article class="metric"><span>请求</span><strong id="totalRequests">0</strong><small id="requestDetail">成功 0 / 失败 0</small></article>
+        <article class="metric"><span>Route</span><strong id="uniqueRoutes">0</strong><small>服务端实际返回</small></article>
+        <article class="metric"><span>Runtime</span><strong id="observedRuntimes">—</strong><small>需测试 Header 才能关联</small></article>
+        <article class="metric"><span>P95 延迟</span><strong id="p95Latency">—</strong><small>完整流响应</small></article>
+        <article class="metric"><span>P99 延迟</span><strong id="p99Latency">—</strong><small>完整流响应</small></article>
+        <article class="metric"><span>吞吐量</span><strong id="throughput">—</strong><small id="duration">运行时间 —</small></article>
+      </section>
+
+      <section class="panel" data-page="detail" hidden>
+        <div class="panel-heading">
+          <div><p class="section-no">04</p><h2>自动验收</h2></div>
+          <p>每一项都必须通过；“无法验证”不等于通过。</p>
+        </div>
+        <div id="checkGrid" class="check-grid"><p class="empty">等待测试</p></div>
+      </section>
+
+      <section class="panel" data-page="detail" hidden>
+        <div class="panel-heading">
+          <div><p class="section-no">05</p><h2>目标执行结果</h2></div>
+          <p>Route 模式展示绑定过程；指定 Runtime 模式直接展示所选 Runtime 的请求结果。</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Route ID</th><th>Runtime ID</th><th>请求</th><th>进度</th><th>Ready 重试</th><th>最后状态</th><th>生命周期 / 分段耗时</th><th>结果</th></tr></thead>
+            <tbody id="routeRows"><tr><td colspan="9" class="empty">等待测试</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" data-page="platform" hidden>
+        <div class="panel-heading">
+          <div><h2>平台监控</h2></div>
+          <p>查看 Gateway、Dispatcher、Controller 和资源总量，不加载资源明细。</p>
+        </div>
+        <div id="componentGrid" class="component-grid"><p class="empty">等待控制面状态</p></div>
+        <h3>集群节点</h3>
+        <div id="nodeGrid" class="node-grid"><p class="empty">等待 Node 状态</p></div>
+        <p id="platformResourceSummary" class="cluster-meta">Agent — · WorkerPod — · Runtime —</p>
+        <p id="runtimeStates" class="cluster-meta">Runtime 任务状态 —</p>
+        <p id="routeVisibility" class="management-note">Route 状态只覆盖此 UI 已观察到的 Route；等待 Platform 查询结果。</p>
+        <div class="management-section">
+          <h3>批量删除操作</h3>
+          <p class="management-note">操作进度保存在 Platform，并同步到 MagicBox 综合管理台 SQLite；Platform 当前没有取消接口，失败项可以重试。</p>
+          <div id="bulkOperationGrid" class="resource-management-grid"><p class="empty">暂无批量删除操作</p></div>
+        </div>
+      </section>
+
+      <section class="panel" data-page="workerpools" hidden>
+        <div class="panel-heading">
+          <div><h2>WorkerPool</h2></div>
+          <p>按页查看 WorkerPool、WorkerPod 和按需加载的 Runtime。</p>
+        </div>
+        <div class="topology-list-controls">
+          <input id="workerSearch" type="search" placeholder="搜索 WorkerPod、节点或 Pod IP">
+          <select id="workerStateFilter">
+            <option value="">全部状态</option>
+            <option value="Active">Active</option>
+            <option value="Draining">Draining</option>
+            <option value="NotReady">NotReady</option>
+          </select>
+          <button id="workerPrevPage" type="button" class="secondary tiny">上一页</button>
+          <span id="workerPageInfo">第 1 页</span>
+          <button id="workerNextPage" type="button" class="secondary tiny">下一页</button>
+        </div>
+        <div id="poolTree" class="resource-tree"><p class="empty">等待 WorkerPool 关系数据</p></div>
+      </section>
+
+      <section class="panel" data-page="agents" hidden>
+        <div class="panel-heading">
+          <div><h2>Agent</h2></div>
+          <p>按页查看 Agent、Revision 和按需加载的 Runtime。</p>
+        </div>
+        <div class="topology-list-controls">
+          <input id="agentSearch" type="search" placeholder="搜索 Agent 名称、Slug 或 ID">
+          <select id="agentStateFilter">
+            <option value="">全部状态</option>
+            <option value="Inactive">Inactive</option>
+            <option value="Online">Online</option>
+            <option value="Offline">Offline</option>
+            <option value="Failed">Failed</option>
+            <option value="Offlining">Offlining</option>
+            <option value="Restoring">Restoring</option>
+          </select>
+          <button id="agentPrevPage" type="button" class="secondary tiny">上一页</button>
+          <span id="agentPageInfo">第 1 页</span>
+          <button id="agentNextPage" type="button" class="secondary tiny">下一页</button>
+        </div>
+        <div id="agentTree" class="resource-tree"><p class="empty">等待 Agent 关系数据</p></div>
+      </section>
+
+      <section class="panel" data-page="resources" hidden>
+        <div class="panel-heading">
+          <div><p class="section-no">06</p><h2>资源管理</h2></div>
+          <p>所有写操作都需要名称确认；不直接修改 Controller 派生的 Worker Pod 配置。</p>
+        </div>
+        <p id="managementStatus" class="cluster-meta">读取配置中……</p>
+        <div class="management-section">
+          <h3>WorkerPool 配置</h3>
+          <p class="management-note">修改容量可能触发滚动替换，降低最大副本数会按 Controller 策略回收空闲 Pod。</p>
+          <div id="workerPoolConfigGrid" class="worker-pool-config-grid"><p class="empty">等待 WorkerPool 配置</p></div>
+        </div>
+        <div class="management-section">
+          <h3>Worker Pod 配置与管理</h3>
+          <p class="management-note">Pod 的镜像、资源和容量继承自 WorkerPool；这里只允许重建没有绑定 Runtime 的 Pod。</p>
+          <div id="workerPodManagement" class="resource-management-grid"><p class="empty">等待 Worker Pod</p></div>
+        </div>
+        <div class="management-section">
+          <h3>AgentRuntime 管理</h3>
+          <p class="management-note">Platform 当前不支持 Paused；Pool Runtime 可能被 Agent Controller 恢复，Route Runtime 受 Route 生命周期管理。</p>
+          <div id="runtimeManagement" class="resource-management-grid"><p class="empty">等待 AgentRuntime</p></div>
+        </div>
+      </section>
+    </main>
+
+    <footer>MagicBox 综合管理台 请从受信任的管理网络访问。</footer>
+    <script src="/assets/app.js?v=20260723-28" defer></script>
+  </body>
+</html>

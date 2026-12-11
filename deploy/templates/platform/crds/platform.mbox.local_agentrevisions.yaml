@@ -1,0 +1,342 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: agentrevisions.platform.mbox.local
+spec:
+  group: platform.mbox.local
+  names:
+    kind: AgentRevision
+    listKind: AgentRevisionList
+    plural: agentrevisions
+    singular: agentrevision
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.agentRef
+      name: Agent
+      type: string
+    - jsonPath: .spec.version
+      name: Version
+      type: string
+    - jsonPath: .spec.lifecycleState
+      name: State
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentRevision is the Schema for the agentrevisions API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of AgentRevision
+            properties:
+              agentRef:
+                description: agentRef is the metadata.name of the owning Agent.
+                minLength: 1
+                type: string
+              businessEndpoints:
+                description: |-
+                  businessEndpoints documents known Runtime business endpoints for clients and tooling.
+                  Dispatcher transparently accepts safe business paths even when this list is empty.
+                items:
+                  description: BusinessEndpoint documents a public platform path and
+                    its Runtime business path.
+                  properties:
+                    methods:
+                      description: methods is the allowlist of HTTP methods.
+                      items:
+                        enum:
+                        - GET
+                        - HEAD
+                        - OPTIONS
+                        - POST
+                        - PUT
+                        - PATCH
+                        - DELETE
+                        type: string
+                      minItems: 1
+                      type: array
+                    name:
+                      description: name is unique within an AgentRevision.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    platformPath:
+                      description: platformPath is the path exposed by Dispatcher.
+                      pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$
+                      type: string
+                    runtimePath:
+                      description: runtimePath is a non-internal Runtime business
+                        path.
+                      pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$
+                      type: string
+                  required:
+                  - methods
+                  - name
+                  - platformPath
+                  - runtimePath
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              configRef:
+                description: configRef references a ConfigMap in the configured workload
+                  namespace.
+                properties:
+                  name:
+                    default: ""
+                    description: |-
+                      Name of the referent.
+                      This field is effectively required, but due to backwards compatibility is
+                      allowed to be empty. Instances of this type with an empty value here are
+                      almost certainly wrong.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    type: string
+                type: object
+                x-kubernetes-map-type: atomic
+              image:
+                description: image is the Runtime artifact image or image-like artifact
+                  identifier.
+                minLength: 1
+                type: string
+              lifecycleState:
+                default: Draft
+                description: lifecycleState is the publication state of this revision.
+                enum:
+                - Draft
+                - Published
+                - Deprecated
+                type: string
+              runtimeActions:
+                description: runtimeActions records explicit per-Runtime Stop/Delete
+                  requests. The action is scoped to runtimeRef and does not delete
+                  the whole Revision.
+                items:
+                  description: AgentRevisionRuntimeTarget records a requested operation
+                    for a specific AgentRuntime. RuntimeRef is the AgentRuntime metadata.name.
+                  properties:
+                    action:
+                      description: action is the desired operation for this Runtime.
+                      enum:
+                      - Stop
+                      - Delete
+                      type: string
+                    runtimeRef:
+                      description: runtimeRef is the metadata.name of the AgentRuntime.
+                      minLength: 1
+                      type: string
+                  required:
+                  - action
+                  - runtimeRef
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - runtimeRef
+                x-kubernetes-list-type: map
+              zeroTrafficAction:
+                description: zeroTrafficAction records the desired Runtime disposition
+                  when this Revision has no traffic. Omitted on legacy objects; Delete
+                  is terminal.
+                enum:
+                - Keep
+                - Stop
+                - Delete
+                type: string
+              parameters:
+                additionalProperties:
+                  type: string
+                description: parameters are immutable non-secret Runtime launch parameters
+                  interpreted by the trusted Runtime Spec.
+                maxProperties: 64
+                type: object
+              runtimeSpecRef:
+                description: runtimeSpecRef identifies a trusted Runtime launch specification.
+                minLength: 1
+                type: string
+              secretRefs:
+                description: secretRefs reference Secrets in the configured workload
+                  namespace.
+                items:
+                  description: |-
+                    LocalObjectReference contains enough information to let you locate the
+                    referenced object inside the same namespace.
+                  properties:
+                    name:
+                      default: ""
+                      description: |-
+                        Name of the referent.
+                        This field is effectively required, but due to backwards compatibility is
+                        allowed to be empty. Instances of this type with an empty value here are
+                        almost certainly wrong.
+                        More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                      type: string
+                  type: object
+                  x-kubernetes-map-type: atomic
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              version:
+                description: version is unique among revisions belonging to the same
+                  Agent.
+                maxLength: 128
+                minLength: 1
+                pattern: ^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$
+                type: string
+            required:
+            - agentRef
+            - image
+            - lifecycleState
+            - runtimeSpecRef
+            - version
+            type: object
+          status:
+            description: status defines the observed state of AgentRevision
+            properties:
+              conditions:
+                description: |-
+                  conditions represent the current state of the AgentRevision resource.
+                  Each condition has a unique type and reflects the status of a specific aspect of the resource.
+
+                  Standard condition types include:
+                  - "Available": the resource is fully functional
+                  - "Progressing": the resource is being created or updated
+                  - "Degraded": the resource failed to reach or maintain its desired state
+
+                  The status of each condition is one of True, False, or Unknown.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                description: observedGeneration is the most recent generation observed
+                  by the controller.
+                format: int64
+                type: integer
+              runtimes:
+                description: runtimes records the latest observed phase for Runtime
+                  instances associated with this Revision. AgentRuntime remains the
+                  detailed source of truth.
+                items:
+                  description: AgentRevisionRuntimeStatus is the latest observed state
+                    of one associated Runtime.
+                  properties:
+                    lastError:
+                      description: lastError is the latest safe-to-display error for
+                        this Runtime operation.
+                      type: string
+                    phase:
+                      description: phase is the latest observed Runtime lifecycle phase,
+                        including Deleted after the AgentRuntime object has been removed.
+                      enum:
+                      - Pending
+                      - Assigned
+                      - Starting
+                      - Running
+                      - Draining
+                      - Stopping
+                      - Paused
+                      - Stopped
+                      - Deleting
+                      - Deleted
+                      - Failed
+                      - Reassigning
+                      type: string
+                    runtimeRef:
+                      description: runtimeRef is the metadata.name of the AgentRuntime.
+                      minLength: 1
+                      type: string
+                  required:
+                  - phase
+                  - runtimeRef
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - runtimeRef
+                x-kubernetes-list-type: map
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

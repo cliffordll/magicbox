@@ -1,0 +1,13 @@
+apiVersion: platform.mbox.local/v1alpha1
+kind: AgentRuntime
+metadata:
+  labels:
+    app.kubernetes.io/name: mboxplatform
+    app.kubernetes.io/managed-by: kustomize
+  name: rt-example-01
+spec:
+  agentRef: ag-example
+  revisionRef: rev-example-v1
+  workerPoolRef: wp-default
+  placementPolicy: PackByRevision
+  desiredState: Stopped

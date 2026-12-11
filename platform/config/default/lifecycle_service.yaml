@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lifecycle
+  labels:
+    control-plane: controller-manager
+    app.kubernetes.io/name: mboxplatform
+spec:
+  selector:
+    control-plane: controller-manager
+    app.kubernetes.io/name: mboxplatform
+  ports:
+    - name: lifecycle
+      port: 80
+      targetPort: 18082

@@ -1,0 +1,11 @@
+# 高级参数示例。通常只需要配置 mode: secure。
+# 统一部署：将这些参数放到部署配置的 gateway_etcd.security。
+# 独立 Gateway：将这些参数放到 Helm values 的 mboxSecurity。
+# 凭据初始化、部署、续期和恢复使用 security/README.md 中的公开入口。
+mode: secure
+ca_secret: mboxgw-etcd-ca
+server_tls_secret: mboxgw-etcd-server-tls
+peer_tls_secret: mboxgw-etcd-peer-tls
+root_secret: mboxgw-etcd-root
+apisix_secret: mboxgw-etcd-apisix
+user: mbox-apisix

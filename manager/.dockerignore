@@ -1,0 +1,15 @@
+.venv/
+.mboxmgr/
+.env
+.env.*
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+nginx/logs/
+nginx/temp/
+mock/web/logs/
+mock/web/temp/
+build/
+dist/
+tests/

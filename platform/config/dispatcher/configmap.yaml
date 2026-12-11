@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dispatcher-config
+  labels:
+    app.kubernetes.io/name: mboxplatform
+    app.kubernetes.io/component: dispatcher
+    app.kubernetes.io/managed-by: kustomize
+data:
+  redis-address: redis.mboxplatform-system.svc.cluster.local:6379

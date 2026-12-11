@@ -1,0 +1,89 @@
+{
+  "name": "mbox-agent-business",
+  "desc": "Proxy Agent business APIs through mboxdisp",
+  "uris": [
+    "/agents/:agent_identifier",
+    "/agents/:agent_identifier/",
+    "/agents/:agent_identifier/*",
+    "/basal/session",
+    "/api",
+    "/api/*",
+    "/apps",
+    "/apps/*",
+    "/v1",
+    "/v1/*",
+    "/chat",
+    "/chat/*",
+    "/message",
+    "/message/*",
+    "/document",
+    "/document/*",
+    "/wechaty",
+    "/wechaty/*",
+    "/dingtalk",
+    "/dingtalk/*"
+  ],
+  "methods": [
+    "GET",
+    "HEAD",
+    "OPTIONS",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE"
+  ],
+  "plugins": {
+    "opentelemetry": {
+      "sampler": {
+        "name": "always_off"
+      }
+    },
+    "prometheus": {},
+    "proxy-rewrite": {
+      "headers": {
+        "set": {
+          "X-Mbox-Gateway-Token": "$mbox_dispatcher_token",
+          "X-Forwarded-Proto": "$mbox_public_proto",
+          "X-Forwarded-Host": "$mbox_public_host",
+          "X-Forwarded-Port": "$mbox_public_port",
+          "X-Mbox-Public-Port": "$mbox_public_port"
+        },
+        "remove": [
+          "X-Mbox-Internal-Identity",
+          "X-Mbox-Tenant-ID",
+          "X-Mbox-User-ID",
+          "X-Mbox-Agent-ID",
+          "X-Mbox-Runtime-ID",
+          "X-Mbox-Public-Base"
+        ]
+      }
+    },
+    "proxy-buffering": {
+      "disable_proxy_buffering": true
+    },
+    "request-id": {
+      "algorithm": "uuid",
+      "header_name": "X-Request-ID",
+      "include_in_response": true
+    }
+  },
+  "upstream": {
+    "type": "roundrobin",
+    "scheme": "http",
+    "pass_host": "node",
+    "retries": 0,
+    "nodes": {
+      "mboxplatform-dispatcher.mboxplatform-system.svc.cluster.local:80": 1
+    },
+    "timeout": {
+      "connect": 3,
+      "send": 60,
+      "read": 3600
+    },
+    "keepalive_pool": {
+      "size": 320,
+      "idle_timeout": 60,
+      "requests": 10000
+    }
+  }
+}

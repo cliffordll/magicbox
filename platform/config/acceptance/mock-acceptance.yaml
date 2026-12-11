@@ -1,0 +1,85 @@
+apiVersion: platform.mbox.local/v1alpha1
+kind: WorkerPool
+metadata:
+  name: wp-mock-acceptance
+spec:
+  managerImage: mboxmgr:acceptance
+  nginxImage: mboxmgr-nginx:acceptance
+  minReplicas: 2
+  maxReplicas: 3
+  capacity:
+    maxRuntimesPerPod: 1
+    maxStreamsPerPod: 10
+  scaleDownPolicy:
+    minIdlePods: 0
+    idleTTLSeconds: 300
+  podTemplate:
+    spec:
+      containers:
+        - name: manager
+          image: mboxmgr:acceptance
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: false
+          env:
+            - name: MBOX_MANAGER_HOST
+              value: 0.0.0.0
+            - name: MBOX_MANAGER_PORT
+              value: '8080'
+            - name: MBOX_MANAGER_WORKSPACE
+              value: /var/lib/mboxmgr
+            - name: MBOX_MANAGER_RUNTIME_SPECS
+              value: /app/mock/runtime-specs.json
+            - name: MBOX_MANAGER_AGENT_MOCK_ENABLED
+              value: 'true'
+          volumeMounts:
+            - name: workspace
+              mountPath: /var/lib/mboxmgr
+        - name: nginx
+          image: mboxmgr-nginx:acceptance
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: false
+          env:
+            - name: MBOX_MANAGER_NGINX_PORT
+              value: '8090'
+            - name: MBOX_MANAGER_UPSTREAM
+              value: http://127.0.0.1:8080
+            - name: MBOX_MANAGER_WORKSPACE
+              value: /var/lib/mboxmgr
+          volumeMounts:
+            - name: workspace
+              mountPath: /var/lib/mboxmgr
+      volumes:
+        - name: workspace
+          emptyDir: {}
+---
+apiVersion: platform.mbox.local/v1alpha1
+kind: AgentRevision
+metadata:
+  name: rev-agent-mock-acceptance-v1
+spec:
+  agentRef: ag-mock-acceptance
+  version: 1.0.0
+  image: mock/agent:acceptance
+  runtimeSpecRef: agent-mock-v1
+  lifecycleState: Published
+  businessEndpoints:
+    - name: stream
+      platformPath: /agents/ag-mock-acceptance/api/stream
+      runtimePath: /api/stream
+      methods: [POST]
+---
+apiVersion: platform.mbox.local/v1alpha1
+kind: Agent
+metadata:
+  name: ag-mock-acceptance
+spec:
+  servingState: Offline
+  runtimeState: Stopped
+  placementPolicy: Spread
+  workerPoolRef: wp-mock-acceptance
+  revisions:
+    - revisionRef: rev-agent-mock-acceptance-v1
+      replicas: 2
+      trafficWeight: 100

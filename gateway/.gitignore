@@ -1,0 +1,11 @@
+deploy/mboxgw/charts/
+deploy/mboxgw/rendered.yaml
+*.local.yaml
+*.secret.yaml
+.idea/
+.vscode/
+__pycache__/
+tests/artifacts/
+.pytest_cache/
+.venv/
+.local/

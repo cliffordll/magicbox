@@ -1,0 +1,27 @@
+# 一套开发环境配置。安装时必须使用明确的测试集群 context。
+cluster:
+  context: kind-mbox
+  namespaces:
+    platform: mboxplatform-system
+    worker: mbox-agent-runtime
+    gateway: mboxgateway-system
+    monitor: mboxmonitor-system
+
+images:
+  # 留空表示使用本地镜像名。节点必须已经加载镜像，或能从指定仓库拉取。
+  registry: ""
+  tag: dev
+  # 可单独覆盖组件的完整镜像名和标签。
+  # controller: registry.example.com/team/mboxctrl:dev
+
+gateway:
+  # 本机 port-forward 的端口，也是 Gateway 回传的访问端口。
+  public_port: 19080
+
+worker:
+  min_replicas: 1
+  max_replicas: 2
+
+monitor:
+  # 启用受密码保护的 Platform 生命周期管理；false 只提供查看。
+  management: true

@@ -1,0 +1,34 @@
+adminCredentials:
+  create: true
+  admin: dev-only-mboxgw-admin-key
+  viewer: dev-only-mboxgw-viewer-key
+
+dispatcherCredentials:
+  create: true
+  token: dev-only-mboxgw-dispatcher-token
+
+networkPolicy:
+  # The Kind test cluster uses kindnet, which does not enforce NetworkPolicy.
+  enabled: false
+
+apisix:
+  replicaCount: 1
+
+  podDisruptionBudget:
+    enabled: false
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+  apisix:
+    nginx:
+      http:
+        clientMaxBodySize: 8192
+
+  etcd:
+    replicaCount: 1

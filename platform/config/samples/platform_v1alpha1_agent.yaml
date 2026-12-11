@@ -1,0 +1,13 @@
+apiVersion: platform.mbox.local/v1alpha1
+kind: Agent
+metadata:
+  labels:
+    app.kubernetes.io/name: mboxplatform
+    app.kubernetes.io/managed-by: kustomize
+  name: ag-example
+spec:
+  servingState: Offline
+  runtimeState: Stopped
+  runtimeAllocationMode: shared
+  placementPolicy: PackByRevision
+  workerPoolRef: wp-default

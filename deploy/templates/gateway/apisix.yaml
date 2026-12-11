@@ -1,0 +1,741 @@
+# Plain Kubernetes APISIX resources; no Helm is required.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mboxgw-admin-credentials
+  namespace: [[ config.cluster.namespaces.gateway ]]
+type: Opaque
+stringData:
+  admin: [[ config.secrets.gateway_admin_key ]]
+  viewer: [[ config.secrets.gateway_viewer_key ]]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mboxgw-dispatcher-credentials
+  namespace: [[ config.cluster.namespaces.gateway ]]
+type: Opaque
+stringData:
+  token: [[ config.secrets.gateway_dispatcher_token ]]
+---
+# Source: mboxgw/charts/apisix/templates/configmap.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mboxgw
+  namespace: [[ config.cluster.namespaces.gateway ]]
+data:
+  config.yaml: |-
+    #
+    # Licensed to the Apache Software Foundation (ASF) under one or more
+    # contributor license agreements.  See the NOTICE file distributed with
+    # this work for additional information regarding copyright ownership.
+    # The ASF licenses this file to You under the Apache License, Version 2.0
+    # (the "License"); you may not use this file except in compliance with
+    # the License.  You may obtain a copy of the License at
+    #
+    #     http://www.apache.org/licenses/LICENSE-2.0
+    #
+    # Unless required by applicable law or agreed to in writing, software
+    # distributed under the License is distributed on an "AS IS" BASIS,
+    # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    # See the License for the specific language governing permissions and
+    # limitations under the License.
+    #
+    apisix:    # universal configurations
+      node_listen:    # APISIX listening port
+        - 9080
+      enable_heartbeat: true
+      enable_admin: true
+      enable_admin_cors: true
+      enable_debug: false
+
+      enable_control: false
+
+      enable_dev_mode: false                       # Sets nginx worker_processes to 1 if set to true
+      enable_reuseport: true                       # Enable nginx SO_REUSEPORT switch if set to true.
+      enable_ipv6: false # Enable nginx IPv6 resolver
+      enable_http2: true
+      enable_server_tokens: false # Whether the APISIX version number should be shown in Server header
+      show_upstream_status_in_response_header: false # when true, all upstream statuses are written to `X-APISIX-Upstream-Status`; otherwise only 5xx codes
+
+      proxy_cache:                         # Proxy Caching configuration
+        cache_ttl: 10s # The default caching time if the upstream does not specify the cache time
+        zones:                             # The parameters of a cache
+          - cache_levels: "1:2"
+            disk_path: /tmp/disk_cache_one
+            disk_size: 1G
+            memory_size: 50m
+            name: disk_cache_one
+          - memory_size: 50m
+            name: memory_cache
+
+      delete_uri_tail_slash: false    # delete the '/' at the end of the URI
+      # The URI normalization in servlet is a little different from the RFC's.
+      # See https://github.com/jakartaee/servlet/blob/master/spec/src/main/asciidoc/servlet-spec-body.adoc#352-uri-path-canonicalization,
+      # which is used under Tomcat.
+      # Turn this option on if you want to be compatible with servlet when matching URI path.
+      normalize_uri_like_servlet: false
+
+      # fine tune the parameters of LRU cache for some features like secret
+      lru:
+        secret:
+          ttl: 300 # seconds
+          count: 512
+          neg_ttl: 60
+          neg_count: 512
+
+      tracing: false    # Enable comprehensive request lifecycle tracing (SSL/SNI, rewrite, access, header_filter, body_filter, and log).
+                                               # When disabled, OpenTelemetry collects only a single span per request.
+
+      router:
+        http: radixtree_uri_with_parameter  # radixtree_uri: match route by uri(base on radixtree)
+                                    # radixtree_host_uri: match route by host + uri(base on radixtree)
+                                    # radixtree_uri_with_parameter: match route by uri with parameters
+        ssl: 'radixtree_sni'        # radixtree_sni: match route by SNI(base on radixtree)
+
+      proxy_mode: http
+      dns_resolver_valid: 30
+      resolver_timeout: 5
+      enable_resolv_search_opt: true
+      ssl:
+        enable: false
+        listen:
+          - port: 9443
+            enable_http3: false
+        ssl_protocols: "TLSv1.2 TLSv1.3"
+        ssl_ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:DHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256:ECDHE-ECDSA-AES128-SHA:ECDHE-RSA-AES128-SHA:ECDHE-ECDSA-AES256-SHA384:ECDHE-RSA-AES256-SHA384:ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA:DHE-RSA-AES128-SHA256:DHE-RSA-AES256-SHA256:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA256:AES256-SHA256:AES128-SHA:AES256-SHA:DES-CBC3-SHA"
+        ssl_session_tickets: false
+
+
+      trusted_addresses:
+        - 127.0.0.1
+
+
+    nginx_config:    # config for render the template to genarate nginx.conf
+      error_log: "/dev/stderr"
+      error_log_level: "error"    # warn,error
+      worker_processes: "2"
+      enable_cpu_affinity: true
+      worker_rlimit_nofile: 32768  # the number of files a worker process can open, should be larger than worker_connections
+      worker_shutdown_timeout: "240s"   # timeout for a graceful shutdown of worker processes
+      max_pending_timers: 16384   # increase it if you see "too many pending timers" error
+      max_running_timers: 4096    # increase it if you see "lua_max_running_timers are not enough" error
+      event:
+        worker_connections: 16384
+      envs:
+        - MBOX_DISPATCHER_TOKEN
+        - MBOX_PUBLIC_PROTO
+        - MBOX_PUBLIC_HOST
+        - MBOX_PUBLIC_PORT
+      stream:
+        enable_access_log: false
+      http:
+        enable_access_log: true
+        access_log: "/dev/stdout"
+        access_log_format: '{"time":"$time_iso8601","client_ip":"$remote_addr","request_id":"$apisix_request_id","trace_id":"$opentelemetry_trace_id","method":"$request_method","route_id":"$mbox_route_id","uri":"$uri","status":$status,"bytes_sent":$body_bytes_sent,"request_time":$request_time,"upstream_status":"$upstream_status","upstream_response_time":"$upstream_response_time","response_completion":"$request_completion"}'
+        access_log_format_escape: json
+        keepalive_timeout: "60s"
+        client_header_timeout: 30s     # timeout for reading client request header, then 408 (Request Time-out) error is returned to the client
+        client_body_timeout: 60s       # timeout for reading client request body, then 408 (Request Time-out) error is returned to the client
+        send_timeout: 60s              # timeout for transmitting a response to the client.then the connection is closed
+        client_max_body_size: [[ config.upload.max_request_body_bytes ]]   # Allows one multipart request containing five files up to 500 MiB each.
+                                       # If exceeded, the 413 (Request Entity Too Large) error is returned to the client.
+                                       # Note that unlike Nginx, we don't limit the body size by default.
+        underscores_in_headers: "on"   # default enables the use of underscores in client request header fields
+        real_ip_header: "X-Real-IP"    # http://nginx.org/en/docs/http/ngx_http_realip_module.html#real_ip_header
+        real_ip_recursive: "off"    # http://nginx.org/en/docs/http/ngx_http_realip_module.html#real_ip_recursive
+        real_ip_from:                  # http://nginx.org/en/docs/http/ngx_http_realip_module.html#set_real_ip_from
+          - "127.0.0.1"
+          - "unix:"
+        proxy_ssl_server_name: true  # send the server name (SNI) when establishing a TLS connection with the proxied HTTPS upstream
+        upstream:
+          keepalive: 320                     # The maximum number of idle keepalive connections to upstream servers per worker process
+          keepalive_requests: 10000    # The maximum number of requests that can be served through one keepalive connection
+          keepalive_timeout: 60s      # Timeout during which an idle keepalive connection to an upstream server will stay open
+        charset: utf-8    # Adds the specified charset to the "Content-Type" response header field
+        variables_hash_max_size: 2048    # Sets the maximum size of the variables hash table
+      http_configuration_snippet:      |
+        proxy_request_buffering off;
+        map $uri $mbox_route_id {
+          default "";
+          ~^/agents/[^/]+/.+ "mbox-agent-business";
+        }
+        client_header_buffer_size 8k;
+        large_client_header_buffers 4 16k;
+        proxy_buffer_size 16k;
+        proxy_buffers 8 16k;
+        proxy_busy_buffers_size 32k;
+      http_server_configuration_snippet:      |
+        # Management APIs are never exposed on the business gateway, even
+        # with a valid token or another broad /v1/* route.
+        location = /internal { return 404; }
+        location ^~ /internal/ { return 404; }
+        location = /v1/agents { return 404; }
+        location ^~ /v1/agents/ { return 404; }
+        set_by_lua_block $mbox_dispatcher_token {
+          return os.getenv("MBOX_DISPATCHER_TOKEN") or ""
+        }
+        set_by_lua_block $mbox_public_proto {
+          return os.getenv("MBOX_PUBLIC_PROTO") or ""
+        }
+        set_by_lua_block $mbox_public_host {
+          return os.getenv("MBOX_PUBLIC_HOST") or ""
+        }
+        set_by_lua_block $mbox_public_port {
+          return os.getenv("MBOX_PUBLIC_PORT") or ""
+        }
+
+    graphql:
+      max_size: 1048576    # the maximum size limitation of graphql in bytes
+    plugins:    # plugin list
+      - request-id
+      - opentelemetry
+      - prometheus
+      - proxy-buffering
+      - proxy-rewrite
+      - limit-req
+      - limit-count
+      - limit-conn
+    plugin_attr:
+      prometheus:
+        export_addr:
+          ip: 0.0.0.0
+          port: 9091
+        export_uri: /apisix/prometheus/metrics
+        metric_prefix: mboxgw_
+        metrics:
+          http_status:
+            extra_labels:
+            - completion: $request_completion
+
+    deployment:
+      role: traditional
+      role_traditional:
+        config_provider: etcd
+      admin:
+        allow_admin:    # http://nginx.org/en/docs/http/ngx_http_access_module.html#allow
+          - 127.0.0.0/24
+        #   - "::/64"
+        admin_listen:
+          ip: 0.0.0.0
+          port: 9180
+        # Default token when use API to call for Admin API.
+        # *NOTE*: Highly recommended to modify this value to protect APISIX's Admin API.
+        # Disabling this configuration item means that the Admin API does not
+        # require any authentication.
+        admin_key:
+          # admin: can everything for configuration data
+          - name: "admin"
+            key: ${{APISIX_ADMIN_KEY}}
+            role: admin
+          # viewer: only can view configuration data
+          - name: "viewer"
+            key: ${{APISIX_VIEWER_KEY}}
+            role: viewer
+      etcd:
+        host:                          # it's possible to define multiple etcd hosts addresses of the same etcd cluster.
+          - "[[ config.services.gateway_etcd_client ]]"             # multiple etcd address
+        prefix: "/apisix"    # configuration prefix in etcd
+        timeout: 30    # The timeout in seconds when connect/read/write to etcd
+        watch_timeout: 50    # The timeout in seconds when watch etcd
+        startup_retry: 2    # the number of retry to etcd during the startup
+---
+# Source: mboxgw/charts/apisix/templates/service-admin.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: mboxgw-admin
+  namespace: [[ config.cluster.namespaces.gateway ]]
+  annotations:
+  labels:
+
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/instance: mboxgw
+    app.kubernetes.io/version: "3.17.0"
+    app.kubernetes.io/managed-by: kubectl
+    app.kubernetes.io/service: apisix-admin
+spec:
+  type: ClusterIP
+  ports:
+  - name: apisix-admin
+    port: 9180
+    targetPort: 9180
+    protocol: TCP
+  selector:
+
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/instance: mboxgw
+---
+# Source: mboxgw/charts/apisix/templates/service-gateway.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: mboxgw-gateway
+  namespace: [[ config.cluster.namespaces.gateway ]]
+  annotations:
+  labels:
+
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/instance: mboxgw
+    app.kubernetes.io/version: "3.17.0"
+    app.kubernetes.io/managed-by: kubectl
+    app.kubernetes.io/service: apisix-gateway
+spec:
+  type: [[ config.access.gateway_service_type ]]
+  ports:
+  - name: apisix-gateway
+    port: 9080
+    targetPort: 9080
+    protocol: TCP
+  - name: apisix-gateway-tls
+    port: 9443
+    targetPort: 9443
+    protocol: TCP
+  selector:
+
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/instance: mboxgw
+---
+# Source: mboxgw/charts/apisix/templates/service-metrics.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mboxgw-prometheus-metrics
+  namespace: [[ config.cluster.namespaces.gateway ]]
+  labels:
+
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/instance: mboxgw
+    app.kubernetes.io/version: "3.17.0"
+    app.kubernetes.io/managed-by: kubectl
+    app.kubernetes.io/service: apisix-prometheus-metrics
+spec:
+  type: ClusterIP
+  ports:
+  - name: prometheus
+    port: 9091
+    targetPort: 9091
+    protocol: TCP
+  selector:
+
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/instance: mboxgw
+---
+# Source: mboxgw/charts/apisix/templates/deployment.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mboxgw
+  namespace: [[ config.cluster.namespaces.gateway ]]
+  labels:
+
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/instance: mboxgw
+    app.kubernetes.io/version: "3.17.0"
+    app.kubernetes.io/managed-by: kubectl
+spec:
+  replicas: [[ config.ha.gateway_replicas ]]
+  selector:
+    matchLabels:
+
+      app.kubernetes.io/name: apisix
+      app.kubernetes.io/instance: mboxgw
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  template:
+    metadata:
+      annotations:
+
+        gateway.io/termination-grace-period-seconds: "300"
+        deploy.mbox.local/rollout-revision: "[[ config.rollout_revisions.gateway ]]"
+      labels:
+
+        app.kubernetes.io/name: apisix
+        app.kubernetes.io/instance: mboxgw
+    spec:
+      terminationGracePeriodSeconds: 300
+      serviceAccountName: default
+      containers:
+        - name: apisix
+          image: "[[ config.images.gateway ]]"
+          imagePullPolicy: Always
+          env:
+            - name: TZ
+              value: Asia/Shanghai
+            - name: MBOX_DISPATCHER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: mboxgw-dispatcher-credentials
+            - name: MBOX_PUBLIC_PROTO
+              value: "[[ config.access.gateway_public_scheme ]]"
+            - name: MBOX_PUBLIC_HOST
+              value: "[[ config.access.gateway_public_host ]]"
+            - name: MBOX_PUBLIC_PORT
+              value: "[[ config.access.gateway_public_port ]]"
+            - name: APISIX_ADMIN_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mboxgw-admin-credentials
+                  key: admin
+            - name: APISIX_VIEWER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mboxgw-admin-credentials
+                  key: viewer
+
+          ports:
+            - name: http
+              containerPort: 9080
+              protocol: TCP
+            - name: tls
+              containerPort: 9443
+              protocol: TCP
+            - name: admin
+              containerPort: 9180
+              protocol: TCP
+            - name: prometheus
+              containerPort: 9091
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 6
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            successThreshold: 1
+            tcpSocket:
+              port: 9080
+            timeoutSeconds: 1
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - "sleep 30"
+          volumeMounts:
+            - mountPath: /usr/local/apisix/conf/config.yaml
+              name: apisix-config
+              subPath: config.yaml
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+      dnsPolicy: ClusterFirst
+      initContainers:
+      volumes:
+        - configMap:
+            name: mboxgw
+          name: apisix-config
+      nodeSelector:
+        [[ config.cluster.node_labels.gateway ]]: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: mboxgw
+                  app.kubernetes.io/name: apisix
+              topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: mboxgw
+              app.kubernetes.io/name: apisix
+          maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: mboxgw
+              app.kubernetes.io/name: apisix
+          maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+---
+# Source: mboxgw/charts/apisix/templates/apisix-config-cm.yml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mboxgw
+  namespace: [[ config.cluster.namespaces.gateway ]]
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: apisix
+      app.kubernetes.io/instance: mboxgw
+---
+# Source: mboxgw/charts/apisix/templates/clusterrole.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Source: mboxgw/charts/apisix/templates/clusterrolebinding.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Source: mboxgw/charts/apisix/templates/hpa.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Source: mboxgw/charts/apisix/templates/ingress-admin.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Source: mboxgw/charts/apisix/templates/ingress-control.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Source: mboxgw/charts/apisix/templates/ingress.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Source: mboxgw/charts/apisix/templates/pdb.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Source: mboxgw/charts/apisix/templates/service-control.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Source: mboxgw/charts/apisix/templates/service-monitor.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+# Source: mboxgw/charts/apisix/templates/serviceaccount.yaml
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.

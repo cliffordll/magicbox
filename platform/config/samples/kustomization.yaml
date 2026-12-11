@@ -1,0 +1,11 @@
+## Append samples of your project ##
+resources:
+- platform_v1alpha1_workerpool.yaml
+- platform_v1alpha1_agent.yaml
+- platform_v1alpha1_agentrevision.yaml
+- platform_v1alpha1_agentruntime.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples
+
+# Cross-resource admission validation requires dependency order.
+sortOptions:
+  order: fifo

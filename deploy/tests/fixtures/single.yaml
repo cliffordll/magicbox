@@ -1,0 +1,126 @@
+cluster:
+  context: kind-mbox
+  namespaces:
+    platform: mboxplatform-system
+    worker: mbox-agent-runtime
+    gateway: mboxgateway-system
+    ui: mboxmonitor-system
+  nodes:
+    platform:
+    - node1
+    gateway:
+    - node1
+    worker:
+    - node1
+  node_labels:
+    platform: deploy.mbox.local/platform
+    gateway: deploy.mbox.local/gateway
+    worker: deploy.mbox.local/worker
+  networks:
+    allowed_service_cidrs:
+    - 192.0.2.10/32
+    pod: 10.244.0.0/16
+images:
+  controller: mboxctrl:dev
+  dispatcher: mboxdisp:dev
+  redis: redis:7.4-alpine
+  manager: mbox-mgr:dev
+  nginx: mboxmgr-nginx:dev
+  etcd: quay.io/coreos/etcd:v3.5.25
+  gateway: mboxgw:dev
+  ui: mboxmonitor:dev
+  busybox_repository: busybox
+  busybox_tag: '1.36'
+redis:
+  enabled: true
+  storage_class: ''
+  storage_size: 10Gi
+  host_path: /srv/magicbox/redis
+  maxmemory: 2gb
+  memory_limit: 3Gi
+storage:
+  shared_root: /srv/magicbox
+gateway_etcd:
+  security:
+    mode: disabled
+  preparation:
+    credentials_dir: deploy/config/security
+  storage_class: ''
+  storage_size: 10Gi
+  host_path: /srv/magicbox/etcd
+ha:
+  controller_replicas: 1
+  dispatcher_replicas: 1
+  gateway_replicas: 1
+  gateway_etcd_replicas: auto
+  ui_replicas: 1
+  worker_min_replicas: 1
+  worker_max_replicas: 4
+  require_node_failover: false
+upload:
+  max_request_body_mib: 3072
+worker:
+  capacity:
+    max_runtimes_per_pod: 32
+    max_streams_per_pod: 20
+  scale_up:
+    threshold_percent: 80
+    placement_target_percent: 60
+  scale_down:
+    min_idle_pods: 0
+    idle_ttl_seconds: 120
+  pod:
+    termination_grace_period_seconds: 120
+    workspace_size: 20Gi
+  manager:
+    workspace: /var/lib/mboxmgr
+    runtime_spec_revision: 20260723-redis-service-dns
+    agent_start_timeout_seconds: 180
+    max_concurrent_starts: 4
+    fault_injection_enabled: true
+    resources:
+      cpu_request: 4000m
+      cpu_limit: 4000m
+      memory_request: 32Gi
+      memory_limit: 32Gi
+  nginx:
+    idam_upstream: http://127.0.0.1:32101
+    resources:
+      cpu_request: 25m
+      cpu_limit: 1000m
+      memory_request: 32Mi
+      memory_limit: 128Mi
+rollout_revisions:
+  controller: '1'
+  dispatcher: '1'
+  gateway: '1'
+  ui: '1'
+  worker_pod: '1'
+access:
+  gateway_service_type: ClusterIP
+  gateway_http_node_port: disabled
+  gateway_tls_node_port: disabled
+  gateway_public_scheme: http
+  gateway_public_host: 127.0.0.1
+  gateway_public_port: 30080
+  ui_service_type: ClusterIP
+ui:
+  default_agent_id: agent-example
+  host_path: /srv/magicbox/monitor
+services:
+  platform_redis: mbox-redis.[[ config.cluster.namespaces.platform ]].svc.cluster.local:6379
+  gateway_etcd_client: http://mboxgw-etcd.[[ config.cluster.namespaces.gateway ]].svc.cluster.local:2379
+  gateway_etcd_peer: http://mboxgw-etcd-headless.[[ config.cluster.namespaces.gateway
+    ]].svc.cluster.local:2380
+secrets:
+  inner_token: dev-only-inner-token
+  gateway_admin_key: dev-only-gateway-admin-key
+  gateway_viewer_key: dev-only-gateway-viewer-key
+  gateway_dispatcher_token: dev-only-gateway-dispatcher-token
+  monitor_viewer_password: dev-only-monitor-viewer-password
+  monitor_operator_password: dev-only-monitor-operator-password
+runtime_specs:
+  specs:
+    agent-runtime-v1:
+      command:
+      - /opt/agent/start.sh

@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: controller-manager
+spec:
+  template:
+    spec:
+      containers:
+        - name: controller
+          args:
+            - --lifecycle-admin-bind-address=:18082
+          env:
+            - name: MBOX_LIFECYCLE_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: lifecycle-admin
+                  key: token
+                  optional: true
+          ports:
+            - name: lifecycle
+              containerPort: 18082

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mboxgw-gateway-nodeport
+  namespace: [[ config.cluster.namespaces.gateway ]]
+  labels:
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/instance: mboxgw
+    app.kubernetes.io/service: apisix-gateway-nodeport
+spec:
+  type: NodePort
+  ports:
+[[ config.computed.gateway_node_port_entries_yaml ]]
+  selector:
+    app.kubernetes.io/name: apisix
+    app.kubernetes.io/instance: mboxgw

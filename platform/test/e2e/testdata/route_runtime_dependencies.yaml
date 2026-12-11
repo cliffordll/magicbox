@@ -1,0 +1,124 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mboxworker-system
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: platform.mbox.local/v1alpha1
+kind: WorkerPool
+metadata:
+  name: wp-elastic-e2e
+spec:
+  managerImage: python:3.13-alpine
+  nginxImage: python:3.13-alpine
+  minReplicas: 1
+  maxReplicas: 2
+  capacity:
+    maxRuntimesPerPod: 5
+    maxStreamsPerPod: 100
+  scaleDownPolicy:
+    minIdlePods: 0
+    idleTTLSeconds: 600
+  podTemplate:
+    spec:
+      containers:
+      - name: manager
+        image: python:3.13-alpine
+        command: [python3, -u, -c]
+        args:
+        - |
+          import json
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          runtimes = {}
+          class Handler(BaseHTTPRequestHandler):
+              def payload(self, agent, runtime, spec):
+                  return {"runtime_id": runtime, "generation": 1, "agent_id": agent,
+                          "runtime_spec": spec, "version": "e2e", "state": "running",
+                          "components": {}, "current_streams": 0, "capabilities": {}}
+              def send(self, status, value):
+                  body = json.dumps(value).encode()
+                  self.send_response(status)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def do_GET(self):
+                  parts = self.path.strip("/").split("/")
+                  if self.path == "/internal/healthz":
+                      self.send(200, {"status": "ok"})
+                  elif self.path == "/internal/capacity":
+                      active = len(runtimes)
+                      self.send(200, {"manager_state": "ready", "active_runtimes": active,
+                          "active_runtime_limit": 5, "available_runtime_slots": 5-active,
+                          "starts_in_progress": 0, "starts_pending": 0,
+                          "concurrent_start_limit": 5, "per_agent_runtime_limit": 5,
+                          "draining": False, "shutting_down": False})
+                  elif len(parts) == 5 and parts[:2] == ["internal", "agents"]:
+                      key = (parts[2], parts[4])
+                      self.send(200, runtimes[key]) if key in runtimes else self.send(404, {"detail": "not found"})
+                  else:
+                      self.send(404, {"detail": "not found"})
+              def do_POST(self):
+                  parts = self.path.strip("/").split("/")
+                  if len(parts) == 4 and parts[:2] == ["internal", "agents"] and parts[3] == "runtimes":
+                      length = int(self.headers.get("Content-Length", "0"))
+                      request = json.loads(self.rfile.read(length))
+                      key = (parts[2], request["runtime_id"])
+                      runtimes[key] = self.payload(parts[2], request["runtime_id"], request["runtime_spec"])
+                      self.send(200, runtimes[key])
+                  elif len(parts) == 6 and parts[:2] == ["internal", "agents"] and parts[5] == "stop":
+                      key = (parts[2], parts[4])
+                      value = runtimes.pop(key, self.payload(parts[2], parts[4], "mock-v1"))
+                      value["state"] = "stopped"
+                      self.send(200, value)
+                  else:
+                      self.send(404, {"detail": "not found"})
+              def log_message(self, format, *args):
+                  pass
+          ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+      - name: nginx
+        image: python:3.13-alpine
+        command: [python3, -u, -c]
+        args:
+        - |
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          class Handler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  length = int(self.headers.get("Content-Length", "0"))
+                  self.rfile.read(length)
+                  body = self.path.encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "text/plain")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def log_message(self, format, *args):
+                  pass
+          ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+---
+apiVersion: platform.mbox.local/v1alpha1
+kind: Agent
+metadata:
+  name: ag-elastic-e2e
+spec:
+  servingState: Offline
+  runtimeState: Running
+  runtimeAllocationMode: exclusive
+  placementPolicy: Spread
+  workerPoolRef: wp-elastic-e2e
+  revisions: []
